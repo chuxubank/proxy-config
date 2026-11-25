@@ -31,3 +31,14 @@ openwrt_lan_gateway: "{{ openwrt_lan_ip.split('.')[:-1] | join('.') }}.1"
 openwrt_lan_subnet: "{{ openwrt_lan_ip.split('.')[:-1] | join('.') }}.0/24"
 openwrt_lan_dns: 8.8.8.8
 openwrt_lan_device: br-lan
+
+# https://github.com/anothaDev/luci-theme-vantage — signed apk feed for 25.12.
+openwrt_vantage_enabled: true
+openwrt_vantage_key_url: https://anothadev.github.io/luci-theme-vantage/vantage-signing.pem
+openwrt_vantage_key_name: vantage-signing.pem
+openwrt_vantage_repository: https://anothadev.github.io/luci-theme-vantage/25.12/packages.adb
+openwrt_vantage_packages:
+  - luci-theme-vantage
+  - luci-app-vantage
+  - luci-i18n-vantage-zh-cn
+  - luci-i18n-vantage-theme-zh-cn

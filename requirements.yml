@@ -9,4 +9,6 @@ collections:
   - name: community.docker
   - name: community.dns
   - name: community.general
+  - name: community.openwrt
+    version: ">=1.10.0"
   - name: community.proxmox

@@ -1,0 +1,30 @@
+---
+- name: Trust the Vantage apk repository
+  community.openwrt.apk_feed:
+    url: "{{ openwrt_vantage_repository }}"
+    key_url: "{{ openwrt_vantage_key_url }}"
+    key_name: "{{ openwrt_vantage_key_name }}"
+    update_cache: true
+
+- name: Install Vantage LuCI packages
+  community.openwrt.apk:
+    name: "{{ openwrt_vantage_packages }}"
+    state: present
+    update_cache: true
+
+- name: Select the Vantage LuCI theme
+  community.openwrt.uci:
+    command: set
+    key: luci.main.mediaurlbase
+    value: /luci-static/vantage
+    autocommit: true
+
+- name: Preserve the Vantage apk key across sysupgrade
+  ansible.builtin.blockinfile:
+    path: /etc/sysupgrade.conf
+    create: true
+    mode: "0644"
+    marker: "# {mark} ANSIBLE MANAGED vantage keep files"
+    block: |
+      /etc/apk/keys/{{ openwrt_vantage_key_name }}
+      /etc/apk/repositories.d/customfeeds.list

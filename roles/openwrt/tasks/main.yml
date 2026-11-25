@@ -68,3 +68,7 @@
 - name: Sysupgrade OpenWrt
   ansible.builtin.include_tasks: sysupgrade.yml
   when: openwrt_sysupgrade | bool
+
+- name: Install the Vantage LuCI theme
+  ansible.builtin.include_tasks: vantage.yml
+  when: openwrt_vantage_enabled | bool
