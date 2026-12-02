@@ -1,0 +1,207 @@
+---
+- name: Install sing-box for Android
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    sing_box_android_package: io.nekohasekai.sfa
+    sing_box_android_abis:
+      - arm64-v8a
+      - armeabi-v7a
+      - x86_64
+      - x86
+    sing_box_android_download_dir: >-
+      {{ lookup('env', 'XDG_CACHE_HOME') | default(lookup('env', 'HOME') ~ '/.cache', true) }}/proxy/sing-box-android
+  tasks:
+    - name: Require local Android platform tools and GitHub CLI
+      ansible.builtin.command:
+        argv: ["{{ item }}", "--version"]
+      loop:
+        - adb
+        - gh
+      changed_when: false
+
+    - name: List authorized Android devices
+      ansible.builtin.command:
+        argv: [adb, devices]
+      register: sing_box_android_devices
+      changed_when: false
+
+    - name: Select the connected Android device
+      vars:
+        sing_box_android_rows: >-
+          {{
+            sing_box_android_devices.stdout_lines[1:]
+            | map('split')
+            | selectattr('1', 'defined')
+            | selectattr('1', 'equalto', 'device')
+          }}
+        sing_box_android_serials: "{{ sing_box_android_rows | map('first') }}"
+      ansible.builtin.set_fact:
+        sing_box_android_serial: "{{ sing_box_android_serials[0] }}"
+      when: sing_box_android_serials | length == 1
+
+    - name: Require exactly one authorized Android device
+      ansible.builtin.assert:
+        that:
+          - sing_box_android_serial is defined
+        fail_msg: Connect exactly one authorized Android device.
+
+    - name: Read the Android device ABI
+      ansible.builtin.command:
+        argv:
+          - adb
+          - -s
+          - "{{ sing_box_android_serial }}"
+          - shell
+          - getprop
+          - ro.product.cpu.abi
+      register: sing_box_android_abi_result
+      changed_when: false
+
+    - name: Select the Android release ABI
+      vars:
+        sing_box_android_abi_name: "{{ sing_box_android_abi_result.stdout | trim }}"
+      ansible.builtin.set_fact:
+        sing_box_android_abi: "{{ sing_box_android_abi_name }}"
+      when: sing_box_android_abi_name in sing_box_android_abis
+
+    - name: Require a supported Android ABI
+      ansible.builtin.assert:
+        that:
+          - sing_box_android_abi is defined
+        fail_msg: "Unsupported Android ABI: {{ sing_box_android_abi_result.stdout | trim }}"
+
+    - name: Resolve the latest stable sing-box release
+      ansible.builtin.command:
+        argv:
+          - gh
+          - release
+          - view
+          - --repo
+          - SagerNet/sing-box
+          - --json
+          - tagName,isPrerelease
+          - --jq
+          - select(.isPrerelease | not) | .tagName
+      register: sing_box_android_release
+      changed_when: false
+
+    - name: Select the sing-box Android release asset
+      vars:
+        sing_box_android_tag: "{{ sing_box_android_release.stdout | trim }}"
+      ansible.builtin.set_fact:
+        sing_box_android_tag: "{{ sing_box_android_tag }}"
+        sing_box_android_asset: >-
+          SFA-{{ sing_box_android_tag | regex_replace('^v', '') }}-{{
+          sing_box_android_abi }}.apk
+      when: sing_box_android_tag | length > 0
+
+    - name: Require a stable sing-box release
+      ansible.builtin.assert:
+        that:
+          - sing_box_android_asset is defined
+        fail_msg: No stable sing-box release found.
+
+    - name: Read the installed sing-box version
+      ansible.builtin.command:
+        argv:
+          - adb
+          - -s
+          - "{{ sing_box_android_serial }}"
+          - shell
+          - dumpsys
+          - package
+          - "{{ sing_box_android_package }}"
+      register: sing_box_android_installed
+      changed_when: false
+      failed_when: false
+
+    - name: Resolve the sing-box Android release asset
+      ansible.builtin.command:
+        argv:
+          - gh
+          - release
+          - view
+          - "{{ sing_box_android_tag }}"
+          - --repo
+          - SagerNet/sing-box
+          - --json
+          - assets
+          - --jq
+          - >-
+            .assets[] | select(.name == "{{ sing_box_android_asset }}") | .digest
+      register: sing_box_android_asset_info
+      changed_when: false
+
+    - name: Check the cached sing-box Android release
+      ansible.builtin.stat:
+        path: "{{ sing_box_android_download_dir }}/{{ sing_box_android_asset }}"
+        checksum_algorithm: sha256
+        get_checksum: true
+      register: sing_box_android_cached_asset
+
+    - name: Download the sing-box Android release
+      ansible.builtin.command:
+        argv:
+          - gh
+          - release
+          - download
+          - "{{ sing_box_android_tag }}"
+          - --repo
+          - SagerNet/sing-box
+          - --pattern
+          - "{{ sing_box_android_asset }}"
+          - --dir
+          - "{{ sing_box_android_download_dir }}"
+          - --clobber
+      when: >-
+        not sing_box_android_cached_asset.stat.exists or
+        'sha256:' ~ sing_box_android_cached_asset.stat.checksum !=
+        sing_box_android_asset_info.stdout | trim
+      changed_when: true
+
+    - name: Install sing-box on the Android device
+      vars:
+        sing_box_android_installed_version: >-
+          {{
+            sing_box_android_installed.stdout_lines
+            | select('search', 'versionName=')
+            | map('trim')
+            | first
+            | default('')
+          }}
+      ansible.builtin.command:
+        argv:
+          - adb
+          - -s
+          - "{{ sing_box_android_serial }}"
+          - install
+          - -r
+          - -d
+          - "{{ sing_box_android_download_dir }}/{{ sing_box_android_asset }}"
+      when: sing_box_android_installed_version != 'versionName=' ~ (sing_box_android_tag | regex_replace('^v', ''))
+      register: sing_box_android_install
+      changed_when: "'Success' in sing_box_android_install.stdout"
+
+    - name: Read the installed sing-box version
+      ansible.builtin.command:
+        argv:
+          - adb
+          - -s
+          - "{{ sing_box_android_serial }}"
+          - shell
+          - dumpsys
+          - package
+          - "{{ sing_box_android_package }}"
+      register: sing_box_android_package_info
+      changed_when: false
+
+    - name: Report the installed sing-box version
+      ansible.builtin.debug:
+        msg: >-
+          {{
+            sing_box_android_package_info.stdout_lines
+            | select('search', 'versionName=')
+            | first
+          }}

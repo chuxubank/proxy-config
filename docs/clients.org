@@ -178,3 +178,13 @@ sing-box.exe run -c sing-box.json --directory %LOCALAPPDATA%\sing-box
 
 The Windows profile keeps the loopback API/dashboard, Tailscale, and the remote
 Invalley outbound, but omits host-local logs and site-local outbounds.
+
+* Android app
+
+#+begin_src sh :results output silent
+  make android
+#+end_src
+
+Connect exactly one authorized Android device by USB. The command installs the
+latest stable SFA release matching the device ABI and replaces the existing
+=io.nekohasekai.sfa= app. It does not import or replace a profile.

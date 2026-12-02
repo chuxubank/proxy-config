@@ -17,7 +17,7 @@ ROLE_FLAGS       = $(TAGS_FLAG) $(SKIP_TAGS_FLAG) $(EXTRA)
 ANSIBLE_PLAYBOOK = ansible-playbook $(PLAYBOOK)
 
 .PHONY: help deps syntax check diff local local-install server pve openwrt openwrt-wan openwrt-upgrade arch pull \
-        reload mcp lint cleanup test-services test ci
+        reload mcp lint cleanup test-services test ci android
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) \
@@ -32,6 +32,7 @@ syntax: ## Fast parse validation without querying dynamic inventory
 	ansible-playbook server.yml --inventory inventory.yml --syntax-check $(EXTRA)
 	ansible-playbook cleanup.yml --inventory inventory.yml --syntax-check $(EXTRA)
 	ansible-playbook arch.yml --inventory inventory.yml --syntax-check $(EXTRA)
+	ansible-playbook android.yml --inventory inventory.yml --syntax-check $(EXTRA)
 
 check: ## Dry-run against the inventory (no changes)
 	$(ANSIBLE_PLAYBOOK) --check $(CHECK_FLAGS)
@@ -100,3 +101,6 @@ test: test-services ## Render and validate sing-box client profiles
 	ansible-playbook tests/sing-box.yml --inventory tests/inventory.yml $(EXTRA)
 
 ci: syntax lint test ## CI checks (syntax, lint, and profile/service validation)
+
+android: ## Install the latest stable sing-box Android app on the USB device
+	ansible-playbook android.yml --inventory inventory.yml $(EXTRA)
