@@ -1,10 +1,11 @@
 ---
-- name: Install sing-box for Android
+- name: Install and import sing-box for Android
   hosts: localhost
   connection: local
-  gather_facts: false
+  gather_facts: true
   vars:
     sing_box_android_package: io.nekohasekai.sfa
+
     sing_box_android_abis:
       - arm64-v8a
       - armeabi-v7a
@@ -13,6 +14,10 @@
     sing_box_android_download_dir: >-
       {{ lookup('env', 'XDG_CACHE_HOME') | default(lookup('env', 'HOME') ~ '/.cache', true) }}/proxy/sing-box-android
   tasks:
+    - name: Load sing-box client variables
+      ansible.builtin.include_vars:
+        file: roles/sing-box_client/vars/main.yml
+
     - name: Require local Android platform tools and GitHub CLI
       ansible.builtin.command:
         argv: ["{{ item }}", "--version"]
@@ -205,3 +210,38 @@
             | select('search', 'versionName=')
             | first
           }}
+
+    - name: Export the Android sing-box profile
+      ansible.builtin.include_role:
+        name: sing-box_client
+        tasks_from: export_android
+
+    - name: Stage the Android sing-box profile
+      ansible.builtin.command:
+        argv:
+          - adb
+          - -s
+          - "{{ sing_box_android_serial }}"
+          - push
+          - "{{ sing_box_android_profile_export.dest }}"
+          - /data/local/tmp/sing-box.json
+      changed_when: true
+
+    - name: Open the sing-box profile import confirmation
+      ansible.builtin.command:
+        argv:
+          - adb
+          - -s
+          - "{{ sing_box_android_serial }}"
+          - shell
+          - am
+          - start
+          - -a
+          - android.intent.action.VIEW
+          - -t
+          - application/json
+          - -d
+          - file:///data/local/tmp/sing-box.json
+          - -n
+          - "{{ sing_box_android_package }}/.compose.MainActivity"
+      changed_when: true

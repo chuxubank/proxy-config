@@ -130,6 +130,14 @@
   when: ansible_facts['system'] == 'Darwin'
   tags: icloud
 
+- name: Export sing-box profile for Android clients
+  ansible.builtin.include_tasks:
+    file: export_android.yml
+    apply:
+      tags: android
+  when: not sing_box_on_openwrt
+  tags: android
+
 - name: Export sing-box profile for Windows clients
   ansible.builtin.include_tasks:
     file: export_windows.yml

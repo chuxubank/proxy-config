@@ -1,4 +1,4 @@
-{% set portable = sing_box_icloud_profile or sing_box_windows_profile %}
+{% set portable = sing_box_icloud_profile or sing_box_windows_profile or sing_box_android_profile %}
 {
   "$schema": "https://sing-box.sagernet.org/schema.json",
   "log": {
@@ -369,7 +369,7 @@
 {% endif %}
     }
   ],
-{% if not sing_box_icloud_profile and not sing_box_on_openwrt %}
+{% if not sing_box_icloud_profile and not sing_box_android_profile and not sing_box_on_openwrt %}
   "services": [
     {
       "type": "api",

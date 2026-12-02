@@ -102,5 +102,5 @@ test: test-services ## Render and validate sing-box client profiles
 
 ci: syntax lint test ## CI checks (syntax, lint, and profile/service validation)
 
-android: ## Install the latest stable sing-box Android app on the USB device
+android: ## Install sing-box on the USB device and open its profile import
 	ansible-playbook android.yml --inventory inventory.yml $(EXTRA)

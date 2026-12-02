@@ -186,5 +186,7 @@ Invalley outbound, but omits host-local logs and site-local outbounds.
 #+end_src
 
 Connect exactly one authorized Android device by USB. The command installs the
-latest stable SFA release matching the device ABI and replaces the existing
-=io.nekohasekai.sfa= app. It does not import or replace a profile.
+latest stable SFA release matching the device ABI, exports the Android profile,
+and opens SFA's import confirmation. Confirm the import on the device. SFA 1.14
+requires this confirmation and does not expose a silent import. The profile uses
+the mobile TUN inbound and omits the desktop loopback API.

@@ -10,6 +10,7 @@
     logrotate_config_dir: /tmp/sing-box-ci/logrotate
     sing_box_icloud_profile: false
     sing_box_windows_profile: false
+    sing_box_android_profile: false
     sing_box_template: "{{ playbook_dir }}/../roles/sing-box_client/templates/config.json.j2"
     sing_box_ci_render_dir: "{{ playbook_dir }}/.render"
     sing_box_tailscale_auth_token: tskey-auth-ci000000000000000000000000
@@ -72,6 +73,15 @@
       vars:
         sing_box_icloud_profile: true
 
+    - name: Render Android profile
+      ansible.builtin.template:
+        src: "{{ sing_box_template }}"
+        dest: "{{ sing_box_ci_render_dir }}/android.json"
+        mode: "0600"
+        validate: sing-box check -c %s
+      vars:
+        sing_box_android_profile: true
+
     # auto_redirect can only be initialized and validated on its target Linux host.
     - name: Select OpenWrt template branch
       ansible.builtin.set_fact:
@@ -117,6 +127,11 @@
         src: "{{ sing_box_ci_render_dir }}/icloud.json"
       register: sing_box_ci_icloud_file
 
+    - name: Load Android profile
+      ansible.builtin.slurp:
+        src: "{{ sing_box_ci_render_dir }}/android.json"
+      register: sing_box_ci_android_file
+
     - name: Load OpenWrt profile
       ansible.builtin.slurp:
         src: "{{ sing_box_ci_render_dir }}/openwrt.json.test"
@@ -133,6 +148,7 @@
         sing_box_ci_iv: "{{ sing_box_ci_iv_file.content | b64decode | from_json }}"
         sing_box_ci_windows: "{{ sing_box_ci_windows_file.content | b64decode | from_json }}"
         sing_box_ci_icloud: "{{ sing_box_ci_icloud_file.content | b64decode | from_json }}"
+        sing_box_ci_android: "{{ sing_box_ci_android_file.content | b64decode | from_json }}"
         sing_box_ci_openwrt: "{{ sing_box_ci_openwrt_file.content | b64decode | from_json }}"
         sing_box_ci_openwrt_override: >-
           {{ sing_box_ci_openwrt_override_file.content | b64decode | from_json }}
@@ -174,6 +190,7 @@
         - "{{ sing_box_ci_iv }}"
         - "{{ sing_box_ci_windows }}"
         - "{{ sing_box_ci_icloud }}"
+        - "{{ sing_box_ci_android }}"
         - "{{ sing_box_ci_openwrt }}"
       loop_control:
         label: "{{ item.inbounds[0].stack }}"
@@ -195,6 +212,7 @@
         - "{{ sing_box_ci_iv }}"
         - "{{ sing_box_ci_windows }}"
         - "{{ sing_box_ci_icloud }}"
+        - "{{ sing_box_ci_android }}"
         - "{{ sing_box_ci_openwrt }}"
       loop_control:
         label: "{{ item.inbounds[0].stack }}"
@@ -223,6 +241,7 @@
         - "{{ sing_box_ci_iv }}"
         - "{{ sing_box_ci_windows }}"
         - "{{ sing_box_ci_icloud }}"
+        - "{{ sing_box_ci_android }}"
         - "{{ sing_box_ci_openwrt }}"
       loop_control:
         label: "{{ item.inbounds[0].stack }}"
@@ -260,6 +279,7 @@
         - "{{ sing_box_ci_iv }}"
         - "{{ sing_box_ci_windows }}"
         - "{{ sing_box_ci_icloud }}"
+        - "{{ sing_box_ci_android }}"
         - "{{ sing_box_ci_openwrt }}"
       loop_control:
         label: "{{ item.inbounds[0].stack }}"
@@ -277,6 +297,8 @@
         that:
           - sing_box_ci_icloud.log.output is not defined
           - sing_box_ci_icloud.services is not defined
+          - sing_box_ci_android.log.output is not defined
+          - sing_box_ci_android.services is not defined
         quiet: true
 
     - name: Assert non-OpenWrt DNS races the CN probe and keeps a stale cache
