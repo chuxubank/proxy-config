@@ -71,9 +71,10 @@ services:
   xray:
     profiles: [xray]
     container_name: xray
-    # 26.10.21 breaks REALITY when the camouflage site sends an empty
-    # EncryptedExtensions (XTLS/Xray-core#7243).
-    image: ghcr.io/xtls/xray-core:26.3.27
+    # 26.10.31 disables MPTCP after the Linux IPv4 MPTCP remote-root issue.
+    # Empty EncryptedExtensions still breaks REALITY (XTLS/Xray-core#7243);
+    # www.discoverlosangeles.com acks SNI and negotiates h2, so it is safe.
+    image: ghcr.io/xtls/xray-core:26.11.9
     depends_on:
       - caddy
     restart: always
