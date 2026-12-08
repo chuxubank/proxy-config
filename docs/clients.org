@@ -113,15 +113,14 @@ switch. The =service= tag is stop-only; to re-enable a service, restore =true=
 and run the normal local workflow.
 
 #+begin_src sh :results output silent
-  make diff LIMIT=localhost TAGS=service \
-    EXTRA="--inventory inventory.yml -e '{sing_box_service_enabled: false}'"
+  make diff PLAYBOOK=local.yml TAGS=service \
+    EXTRA="-e '{sing_box_service_enabled: false}'"
   make local TAGS=service \
-    EXTRA="--inventory inventory.yml -e '{sing_box_service_enabled: false}'"
+    EXTRA="-e '{sing_box_service_enabled: false}'"
 #+end_src
 
 Although =xray_group= includes the VPS and localhost, it currently supplies
-Xray variables only. The main playbook does not include =xray_client= for the
-VPS.
+Xray variables only. =server.yml= does not include =xray_client= for the VPS.
 
 * macOS gateway
 
@@ -134,7 +133,7 @@ This does not configure PF/NAT, DHCP, or an IPv6 gateway. The Mac must remain
 awake and logged in. If sing-box stops, traffic may fall back to the main router.
 
 #+begin_src sh :results output silent
-  make diff LIMIT=localhost TAGS=gateway
+  make diff PLAYBOOK=local.yml TAGS=gateway
   make local TAGS=gateway EXTRA="-K"
 #+end_src
 

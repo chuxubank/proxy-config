@@ -23,8 +23,7 @@ The VPS service list is defined in =host_vars/bwg-cn2-gia.yml=. See
   make deps
   make syntax
   make test
-  make check
-  make diff
+  make diff PLAYBOOK=local.yml
 #+end_src
 
 Do not run an apply target until the check/diff output has been reviewed. Runtime
@@ -45,21 +44,21 @@ in the repository.
 | =make openwrt= | Apply the OpenWrt client play |
 | =make openwrt-wan= | Apply the OpenWrt play through the WAN SSH forward |
 | =make arch= | Bootstrap Arch Linux or CachyOS hosts |
-| =make check= | Run the complete playbook in check mode |
-| =make diff= | Run check mode with diffs |
+| =make check= | Dry-run one playbook; set =PLAYBOOK=<file>= |
+| =make diff= | Dry-run one playbook with diffs; set =PLAYBOOK=<file>= |
 | =make lint= | Run =ansible-lint= across playbooks, roles, and tests |
 | =make test= | Run service/template tests and sing-box profile validation |
 | =make ci= | Run syntax checks, lint, and the complete test suite |
 
-Use =LIMIT=, =TAGS=, =SKIP_TAGS=, and =EXTRA= to refine a command. VPS commands
-use the dedicated =server.yml= playbook, so native Ansible limit patterns cannot
-select local or Proxmox plays:
+Use =LIMIT=, =TAGS=, =SKIP_TAGS=, and =EXTRA= to refine a command. =check= and
+=diff= also require =PLAYBOOK=. Each apply target invokes its own playbook, so
+a limit cannot select hosts from another play:
 
 #+begin_src sh :results output silent
   make server LIMIT=bwg-cn2-gia
   make pull LIMIT=bwg-cn2-gia
   make reload LIMIT=bwg-cn2-gia
-  make diff LIMIT=localhost TAGS=gateway
+  make diff PLAYBOOK=local.yml TAGS=gateway
 #+end_src
 
 * Documentation
@@ -75,7 +74,9 @@ select local or Proxmox plays:
 inventory.yml             Static hosts and groups
 host_vars/                Host-specific placement and connection settings
 group_vars/               Group settings and secret paths
-playbook.yml              Main playbook for all environments
+local.yml                 Workstation sing-box client
+openwrt.yml               OpenWrt guest configuration and client
+pve.yml                   Proxmox/OpenWrt workload management
 server.yml                VPS-only playbook
 arch.yml                  Arch Linux / CachyOS bootstrap playbook
 cleanup.yml               Explicit VPS image and APT cache cleanup

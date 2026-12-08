@@ -5,7 +5,7 @@
 #+begin_src sh :results output silent
   make syntax
   make test
-  make diff LIMIT=<host>
+  make diff PLAYBOOK=<file> LIMIT=<host>
   xray run -confdir=$HOME/.config/xray/ -dump
   sing-box check -C $HOME/.config/sing-box
 #+end_src
@@ -57,7 +57,7 @@ The sing-box API/dashboard is intentionally bound to loopback:
 If a service does not start after changing =proxy_services=:
 
 1. Confirm the service and all of its dependencies are listed.
-2. Run =make diff LIMIT=<host>=.
+2. Run =make diff PLAYBOOK=server.yml LIMIT=<host>=.
 3. Run =make server LIMIT=<host>= to synchronize the Compose files.
 4. Check =docker compose config --services= and container logs.
 

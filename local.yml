@@ -1,0 +1,6 @@
+---
+- name: Setup Local Proxy
+  hosts: local_group
+  connection: local
+  roles:
+    - sing-box_client

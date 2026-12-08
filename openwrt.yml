@@ -1,0 +1,7 @@
+---
+- name: Setup OpenWrt Proxy Client
+  hosts: openwrt_group
+  gather_facts: false
+  roles:
+    - openwrt
+    - sing-box_client

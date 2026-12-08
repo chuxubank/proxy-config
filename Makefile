@@ -2,7 +2,7 @@
 
 export ANSIBLE_CONFIG := ansible.cfg
 
-PLAYBOOK    ?= playbook.yml
+PLAYBOOK    ?=
 LIMIT       ?=
 TAGS        ?=
 SKIP_TAGS   ?=
@@ -14,7 +14,8 @@ TAGS_FLAG        = $(if $(TAGS),--tags $(TAGS),)
 SKIP_TAGS_FLAG   = $(if $(SKIP_TAGS),--skip-tags $(SKIP_TAGS),)
 CHECK_FLAGS      = $(LIMIT_FLAG) $(TAGS_FLAG) $(SKIP_TAGS_FLAG) $(EXTRA)
 ROLE_FLAGS       = $(TAGS_FLAG) $(SKIP_TAGS_FLAG) $(EXTRA)
-ANSIBLE_PLAYBOOK = ansible-playbook $(PLAYBOOK)
+# openwrt.yml is the only play that needs the dynamic Proxmox inventory.
+PLAYBOOK_INVENTORY = $(if $(filter openwrt.yml,$(notdir $(PLAYBOOK))),,--inventory inventory.yml)
 
 .PHONY: help deps syntax check diff local local-install server pve openwrt openwrt-wan openwrt-upgrade arch pull \
         reload mcp lint cleanup test-services test ci android
@@ -27,39 +28,43 @@ deps: ## Install Galaxy role/collection requirements
 	ansible-galaxy install -r requirements.yml
 
 syntax: ## Fast parse validation without querying dynamic inventory
-	$(ANSIBLE_PLAYBOOK) --inventory inventory.yml --syntax-check $(EXTRA)
-	ansible-playbook mcp.yml --inventory inventory.yml --syntax-check $(EXTRA)
+	ansible-playbook local.yml --inventory inventory.yml --syntax-check $(EXTRA)
+	ansible-playbook pve.yml --inventory inventory.yml --syntax-check $(EXTRA)
+	ansible-playbook openwrt.yml --inventory inventory.yml --syntax-check $(EXTRA)
 	ansible-playbook server.yml --inventory inventory.yml --syntax-check $(EXTRA)
 	ansible-playbook cleanup.yml --inventory inventory.yml --syntax-check $(EXTRA)
 	ansible-playbook arch.yml --inventory inventory.yml --syntax-check $(EXTRA)
 	ansible-playbook android.yml --inventory inventory.yml --syntax-check $(EXTRA)
+	ansible-playbook mcp.yml --inventory inventory.yml --syntax-check $(EXTRA)
 
-check: ## Dry-run against the inventory (no changes)
-	$(ANSIBLE_PLAYBOOK) --check $(CHECK_FLAGS)
+check: ## Dry-run one playbook; set PLAYBOOK=<file>
+	@test -n "$(PLAYBOOK)" || { echo "Set PLAYBOOK=<file> (e.g. make check PLAYBOOK=local.yml)" >&2; exit 1; }
+	ansible-playbook $(PLAYBOOK) $(PLAYBOOK_INVENTORY) --check $(CHECK_FLAGS)
 
-diff: ## Dry-run with a diff of proposed changes
-	$(ANSIBLE_PLAYBOOK) --check --diff $(CHECK_FLAGS)
+diff: ## Dry-run one playbook with diffs; set PLAYBOOK=<file>
+	@test -n "$(PLAYBOOK)" || { echo "Set PLAYBOOK=<file> (e.g. make diff PLAYBOOK=local.yml)" >&2; exit 1; }
+	ansible-playbook $(PLAYBOOK) $(PLAYBOOK_INVENTORY) --check --diff $(CHECK_FLAGS)
 
 local: ## Apply workstation changes, skipping binary installs
-	$(ANSIBLE_PLAYBOOK) --limit localhost --skip-tags install $(ROLE_FLAGS)
+	ansible-playbook local.yml --inventory inventory.yml --limit localhost --skip-tags install $(ROLE_FLAGS)
 
 local-install: ## Apply workstation changes including binary installs
-	$(ANSIBLE_PLAYBOOK) --limit localhost $(ROLE_FLAGS)
+	ansible-playbook local.yml --inventory inventory.yml --limit localhost $(ROLE_FLAGS)
 
 server: ## Deploy to the VPS group
 	ansible-playbook server.yml $(LIMIT_FLAG) $(ROLE_FLAGS)
 
 pve: ## Apply the Proxmox play
-	$(ANSIBLE_PLAYBOOK) --inventory inventory.yml --limit pve_group $(EXTRA)
+	ansible-playbook pve.yml --inventory inventory.yml --limit pve_group $(EXTRA)
 
 openwrt: ## Apply the OpenWrt play
-	$(ANSIBLE_PLAYBOOK) --limit OpenWrt $(EXTRA)
+	ansible-playbook openwrt.yml --limit OpenWrt $(EXTRA)
 
 openwrt-wan: ## Apply the OpenWrt play through the WAN SSH forward
-	$(ANSIBLE_PLAYBOOK) --limit OpenWrt -e openwrt_via_wan=true $(EXTRA)
+	ansible-playbook openwrt.yml --limit OpenWrt -e openwrt_via_wan=true $(EXTRA)
 
 openwrt-upgrade: ## Sysupgrade OpenWrt then apply the guest play
-	$(ANSIBLE_PLAYBOOK) --limit OpenWrt -e openwrt_sysupgrade=true $(EXTRA)
+	ansible-playbook openwrt.yml --limit OpenWrt -e openwrt_sysupgrade=true $(EXTRA)
 
 arch: ## Bootstrap an Arch Linux or CachyOS host (set LIMIT=<host>)
 	@test -n "$(LIMIT)" || { echo "Set LIMIT=<host> (e.g. make arch LIMIT=localhost or LIMIT=archbox)" >&2; exit 1; }

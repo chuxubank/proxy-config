@@ -1,0 +1,6 @@
+---
+- name: Setup Proxmox workloads
+  hosts: pve_group
+  environment: "{{ proxmox_api_env | default({}) }}"
+  roles:
+    - pve_openwrt

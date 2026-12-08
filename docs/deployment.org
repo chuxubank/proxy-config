@@ -2,7 +2,10 @@
 
 * Inventory and playbooks
 
-- =playbook.yml= runs the local, VPS, Proxmox, and OpenWrt plays.
+- =local.yml= runs the workstation sing-box client. It uses only =inventory.yml=.
+- =openwrt.yml= runs the OpenWrt guest play. It uses the static inventory plus
+  =inventory.proxmox.yml=.
+- =pve.yml= runs the Proxmox play. It uses only =inventory.yml=.
 - =server.yml= runs only the =vps_group= play.
 - =arch.yml= bootstraps Arch Linux and CachyOS hosts with the =arch_bootstrap=
   role: =ansible-playbook arch.yml --inventory <host>, -u <user> --ask-become-pass=.
@@ -18,8 +21,8 @@ certificates, generated profiles, or runtime logs.
 #+begin_src sh :results output silent
   make deps          # install Galaxy roles and collections
   make syntax        # parse playbooks without dynamic inventory
-  make check         # dry-run the complete playbook
-  make diff          # dry-run with diffs
+  make check         # dry-run one playbook; set PLAYBOOK=<file>
+  make diff          # dry-run one playbook with diffs; set PLAYBOOK=<file>
   make local         # apply localhost, skip binary installation
   make local-install # apply localhost, including binary installation
   make server        # apply the VPS play
@@ -35,18 +38,18 @@ certificates, generated profiles, or runtime logs.
 #+end_src
 
 All targets accept =LIMIT=, =TAGS=, =SKIP_TAGS=, and =EXTRA= where applicable.
-For example:
+=check= and =diff= require =PLAYBOOK=. For example:
 
 #+begin_src sh :results output silent
   make server LIMIT=bwg-cn2-gia
-  make diff LIMIT=localhost TAGS=gateway
+  make diff PLAYBOOK=local.yml TAGS=gateway
   make local TAGS=icloud
-  make diff EXTRA="--ask-vault-pass"
+  make diff PLAYBOOK=server.yml EXTRA="--ask-vault-pass"
 #+end_src
 
-The =server= and =pull= targets invoke =server.yml= directly. Their =LIMIT=
-patterns therefore apply only to VPS hosts and cannot accidentally run local or
-Proxmox plays.
+Each apply target invokes one playbook. A =LIMIT= pattern therefore cannot
+select hosts that belong to another play. =local.yml= and =pve.yml= also stay
+on the static inventory, so those runs do not query Proxmox.
 
 * Validation workflow
 
@@ -55,7 +58,7 @@ Run the following before applying changes:
 #+begin_src sh :results output silent
   make syntax
   make test
-  make diff LIMIT=<host>
+  make diff PLAYBOOK=<file> LIMIT=<host>
 #+end_src
 
 CI validates Ansible syntax, =ansible-lint= (=production= profile), service
