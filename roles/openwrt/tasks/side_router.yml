@@ -6,18 +6,27 @@
     set network.lan.proto='static'
     set network.lan.ipaddr='{{ openwrt_lan_ipaddr }}'
     set network.lan.gateway='{{ openwrt_lan_gateway }}'
+    set network.lan.ipv6='0'
+    set network.lan.delegate='0'
     set network.wan.proto='none'
+    set network.wan.ipv6='0'
     set network.wan6.proto='none'
+    set network.wan6.disabled='1'
     set dhcp.lan.ignore='1'
     set dhcp.lan.dhcpv4='disabled'
     set dhcp.lan.dhcpv6='disabled'
     set dhcp.lan.ra='disabled'
+    set dhcp.lan.ndp='disabled'
     set dhcp.@dnsmasq[0].noresolv='1'
+    set dhcp.@dnsmasq[0].filter_aaaa='1'
     set firewall.@defaults[0].forward='ACCEPT'
     set firewall.@zone[0].input='ACCEPT'
     set firewall.@zone[0].output='ACCEPT'
     set firewall.@zone[0].forward='ACCEPT'
     EOF
+    uci -q delete network.lan.ip6assign || true
+    uci -q delete network.lan.ip6addr || true
+    uci -q delete network.globals.ula_prefix || true
     if [ "$(uci -q get network.lan.dns || true)" != '{{ openwrt_lan_dns }}' ]; then
       uci -q delete network.lan.dns || true
       uci add_list network.lan.dns='{{ openwrt_lan_dns }}'
