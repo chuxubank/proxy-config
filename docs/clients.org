@@ -34,8 +34,8 @@ Workstation and OpenWrt use a configuration directory. The rendered profile is
   sing-box check -C /etc/sing-box
 #+end_src
 
-=sing_box_log_level= defaults to =info=. =debug= and =trace= are available for
-short troubleshooting, but they are noisy on OpenWrt and iOS PacketTunnel.
+=sing_box_log_level= is =trace=, the widest sing-box level. It is noisy on
+OpenWrt and iOS PacketTunnel.
 
 The profile uses binary rule sets from
 [[https://github.com/SagerNet/sing-geosite/tree/rule-set][SagerNet/sing-geosite/rule-set]].
@@ -147,9 +147,13 @@ To disable forwarding immediately:
 
 The =proxy-iv-remote= VMess/WebSocket/TLS outbound reads credentials and
 connection settings from =Work/IV/Proxy= via =invalley_pass_path=. Every
-profile, IV or not, routes =invalley.co= through this outbound before Tailscale
-and general direct-routing rules. TUN routes stay at the platform defaults.
+profile routes =invalley.co= through the =select-iv= selector before Tailscale
+and general direct-routing rules. It defaults to =proxy-iv-remote=. The
+loopback dashboard can switch it without editing the profile; the switch
+interrupts existing connections. An IV workstation can also select the site
+HTTP proxy (=proxy-iv=). Every profile can fall back to =direct=.
 Portable Windows and iCloud profiles omit local site-specific outbounds.
+TUN routes stay at the platform defaults.
 
 * iCloud profile
 

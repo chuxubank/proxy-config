@@ -2,7 +2,7 @@
 {
   "$schema": "https://sing-box.sagernet.org/schema.json",
   "log": {
-    "level": "{{ sing_box_log_level | default('info') }}",
+    "level": "{{ sing_box_log_level | default('trace') }}",
 {% if not sing_box_on_openwrt and not portable %}
     "output": "{{ sing_box_log_dir }}/sing-box.log",
 {% endif %}
@@ -121,7 +121,7 @@
       },
       {
         "domain_suffix": ["invalley.co"],
-        "outbound": "proxy-iv-remote"
+        "outbound": "select-iv"
       },
 {% if not sing_box_on_openwrt %}
       {
@@ -350,6 +350,19 @@
     {
       "type": "direct",
       "tag": "direct"
+    },
+    {
+      "type": "selector",
+      "tag": "select-iv",
+      "outbounds": [
+        "proxy-iv-remote",
+        {% if host_env | default('') == "iv" and not portable %}
+        "proxy-iv",
+        {% endif %}
+        "direct"
+      ],
+      "default": "proxy-iv-remote",
+      "interrupt_exist_connections": true
     }
   ],
   "endpoints": [
