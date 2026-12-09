@@ -8,8 +8,9 @@ Keep templates, handlers, and files under the standard Ansible role layout.
 
 ## Build, Test, and Development Commands
 Common workflows are wrapped in the `Makefile` (run `make help` to list targets); it exports `ANSIBLE_CONFIG=ansible.cfg` and accepts `LIMIT`/`TAGS`/`SKIP_TAGS`/`EXTRA` overrides.
-- `make deps` (or `ansible-galaxy install -r requirements.yml`) installs required
-  roles and collections into the gitignored `.ansible/` cache before any run.
+- `make deps` installs Galaxy roles and collections from `requirements.yml` into
+  the gitignored `.ansible/` cache, then installs `requirements.txt` (dnspython)
+  into the Python that runs Ansible.
 - `make local` — applies workstation changes to `localhost`, skipping the `install` tag; `make local-install` includes binary installs.
 - `make server` / `make pull` / `make reload` — deploy to `vps_group` / pull images and recreate containers that use a new one / pull and recreate the deployed project.
 - `make check` / `make diff` — dry-run (with diff) one playbook; set `PLAYBOOK=<file>`.

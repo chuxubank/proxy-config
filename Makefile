@@ -24,8 +24,15 @@ help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) \
 		| awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}'
 
-deps: ## Install Galaxy role/collection requirements
+deps: ## Install Galaxy requirements and controller Python libraries
 	ansible-galaxy install -r requirements.yml
+	@py=$$(ansible --version | sed -n 's/.*python version.*(\([^)]*\))[[:space:]]*$$/\1/p'); \
+	test -n "$$py"; \
+	if command -v uv >/dev/null 2>&1; then \
+		uv pip install --python "$$py" -r requirements.txt; \
+	else \
+		"$$py" -m pip install -r requirements.txt; \
+	fi
 
 syntax: ## Fast parse validation without querying dynamic inventory
 	ansible-playbook local.yml --inventory inventory.yml --syntax-check $(EXTRA)

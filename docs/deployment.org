@@ -19,7 +19,7 @@ certificates, generated profiles, or runtime logs.
 * Make targets
 
 #+begin_src sh :results output silent
-  make deps          # install Galaxy roles and collections
+  make deps          # install Galaxy requirements and controller Python libraries
   make syntax        # parse playbooks without dynamic inventory
   make check         # dry-run one playbook; set PLAYBOOK=<file>
   make diff          # dry-run one playbook with diffs; set PLAYBOOK=<file>
