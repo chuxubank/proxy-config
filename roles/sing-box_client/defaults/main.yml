@@ -5,7 +5,7 @@ sing_box_service_enabled: true
 sing_box_log_level: trace
 
 sing_box_tailscale_auth_token: >-
-  {{ lookup('client_passwordstore', 'Network/Tailscale', subkey='auth-key-sing-box') }}
+  {{ lookup('community.general.passwordstore', 'Network/Tailscale', subkey='auth-key-sing-box') }}
 
 # OpenWrt sing-box 1.13 peer relay. Only that profile's ts-ep reads these.
 # The endpoint does not advertise a tag. Assign the tag and the
@@ -17,15 +17,15 @@ sing_box_tailscale_auth_token: >-
 # relay_server_static_endpoints. The lookup needs dnspython.
 sing_box_asus_pass_path: "Network/Home/ASUS"
 sing_box_tailscale_relay_ddns: >-
-  {{ lookup('client_passwordstore', sing_box_asus_pass_path, subkey='ddns') }}
+  {{ lookup('community.general.passwordstore', sing_box_asus_pass_path, subkey='ddns') }}
 sing_box_tailscale_relay_server_port: 40000
 
 sing_box_invalley_server: >-
-  {{ lookup('client_passwordstore', invalley_pass_path, subkey='url') }}
+  {{ lookup('community.general.passwordstore', invalley_pass_path, subkey='url') }}
 sing_box_invalley_uuid: >-
-  {{ lookup('client_passwordstore', invalley_pass_path) }}
+  {{ lookup('community.general.passwordstore', invalley_pass_path) }}
 sing_box_invalley_ws_path: >-
-  {{ lookup('client_passwordstore', invalley_pass_path, subkey='ws_path') }}
+  {{ lookup('community.general.passwordstore', invalley_pass_path, subkey='ws_path') }}
 
 # Portable profiles drop the host-local log path and the site-local outbounds
 # gated on host_env. The remote IV outbound and Tailscale are kept, so

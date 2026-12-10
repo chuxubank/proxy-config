@@ -20,7 +20,7 @@ def run_play(play, scratch, extra, *flags, fail=False):
     env = {**os.environ, "ANSIBLE_CONFIG": str(REPO / "ansible.cfg"), "ANSIBLE_NOCOLOR": "1",
            "ANSIBLE_STDOUT_CALLBACK": "default", "PASSWORD_STORE_DIR": str(scratch),
            "PYTHONDONTWRITEBYTECODE": "1", "TMPDIR": str(scratch),
-           "ANSIBLE_LOOKUP_PLUGINS": str(REPO / "lookup_plugins"), "ANSIBLE_ROLES_PATH": str(REPO / "roles"),
+           "ANSIBLE_ROLES_PATH": str(REPO / "roles"),
            "PATH": str(scratch / "bin") + os.pathsep + os.environ["PATH"]}
     cmd = ["ansible-playbook", str(play), "-i", str(scratch / "inventory.yml"), "--skip-tags", "install,gateway", "-e", json.dumps(extra), "-v", *flags]
     res = subprocess.run(cmd, cwd=REPO, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=False)
@@ -113,6 +113,7 @@ esac\n''')
                                (("--tags", "xray_share"), {"xray_on_openwrt": True})):
             no_leaks(run_play("local.yml", s, {**share_vars, **override}, *args))
 
+        write_cmd(b / "pass", 'test "$1" = --version && exit 0\necho "entry unavailable" >&2\nexit 1\n')
         sb_lookup = {k: v for k, v in extra.items() if k != "sing_box_tailscale_auth_token"}
         for play, v, flags, task in ((xray_play, share_vars, ("--check", "--diff"), "Setup xray config"),
                                      ("local.yml", share_vars, ("--tags", "xray_share"), "Report Xray share preparation failure"),
