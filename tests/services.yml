@@ -552,7 +552,11 @@
               if not sf.exists() or st != json.loads(sf.read_text()): sf.write_text(json.dumps(st))
 
         - name: Apply three-profile deployment twice
-          ansible.builtin.include_role: {name: "{{ playbook_dir }}/../roles/server"}
+          ansible.builtin.include_role:
+            name: "{{ playbook_dir }}/../roles/server"
+            apply:
+              environment:
+                ANSIBLE_COLLECTIONS_PATH: "{{ playbook_dir }}/../.ansible/collections:{{ lookup('env', 'ANSIBLE_COLLECTIONS_PATH') | default('', true) }}"
           vars: {proxy_services: [caddy, xray, warp]}
           loop: [first, second]
           loop_control: {loop_var: apply_attempt}
@@ -595,7 +599,10 @@
               - >-
                 {{ {'proxy_config_dir': proxy_config_dir, 'proxy_compose_project_name': proxy_compose_project_name,
                     'proxy_services': ['caddy', 'xray'], 'xray_env': xray_env, 'proxy_env': proxy_env} | to_json }}
-          environment: {ANSIBLE_STDOUT_CALLBACK: default, ANSIBLE_CALLBACK_RESULT_FORMAT: json}
+          environment:
+            ANSIBLE_COLLECTIONS_PATH: "{{ playbook_dir }}/../.ansible/collections:{{ lookup('env', 'ANSIBLE_COLLECTIONS_PATH') | default('', true) }}"
+            ANSIBLE_STDOUT_CALLBACK: default
+            ANSIBLE_CALLBACK_RESULT_FORMAT: json
           changed_when: false
           register: deployment_preview
 

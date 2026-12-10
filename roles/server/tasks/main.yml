@@ -13,8 +13,6 @@
   ansible.posix.synchronize:
     src: files/
     delete: true
-    checksum: true
-    times: false
     rsync_opts:
       - "--exclude=grafana/dashboards/*.json"
       - "--exclude=.env"
@@ -27,8 +25,7 @@
     dest_port: "{{ ansible_port | default(22) | int }}"
   register: proxy_static_sync
   changed_when: >-
-    proxy_static_sync.changed or
-    proxy_static_sync.stdout_lines | default([]) | select('match', '^\*deleting +') | list | length > 0
+    proxy_static_sync.stdout_lines | default([]) | select('search', '^(>|[*<>c]|\.d[^ ]*p)') | list | length > 0
   diff: false
 
 - name: Download Grafana dashboards
