@@ -14,11 +14,11 @@ TAGS_FLAG        = $(if $(TAGS),--tags $(TAGS),)
 SKIP_TAGS_FLAG   = $(if $(SKIP_TAGS),--skip-tags $(SKIP_TAGS),)
 CHECK_FLAGS      = $(LIMIT_FLAG) $(TAGS_FLAG) $(SKIP_TAGS_FLAG) $(EXTRA)
 ROLE_FLAGS       = $(TAGS_FLAG) $(SKIP_TAGS_FLAG) $(EXTRA)
-# Only guest plays need the dynamic Proxmox inventory.
-PLAYBOOK_INVENTORY = $(if $(filter openwrt.yml openwrt-smoke.yml,$(notdir $(PLAYBOOK))),,--inventory inventory.yml)
+# Only openwrt.yml needs the dynamic Proxmox inventory.
+PLAYBOOK_INVENTORY = $(if $(filter openwrt.yml,$(notdir $(PLAYBOOK))),,--inventory inventory.yml)
 
 .PHONY: help deps syntax check diff local local-install server pve openwrt openwrt-wan openwrt-upgrade arch pull \
-        reload mcp lint cleanup test-services test ci android openwrt-smoke
+        reload mcp lint cleanup test-services test ci android
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) \
@@ -38,7 +38,6 @@ syntax: ## Fast parse validation without querying dynamic inventory
 	ansible-playbook local.yml --inventory inventory.yml --syntax-check $(EXTRA)
 	ansible-playbook pve.yml --inventory inventory.yml --syntax-check $(EXTRA)
 	ansible-playbook openwrt.yml --inventory inventory.yml --syntax-check $(EXTRA)
-	ansible-playbook openwrt-smoke.yml --inventory inventory.yml --syntax-check $(EXTRA)
 	ansible-playbook server.yml --inventory inventory.yml --syntax-check $(EXTRA)
 	ansible-playbook cleanup.yml --inventory inventory.yml --syntax-check $(EXTRA)
 	ansible-playbook arch.yml --inventory inventory.yml --syntax-check $(EXTRA)
@@ -73,9 +72,6 @@ openwrt-wan: ## Apply the OpenWrt play through the WAN SSH forward
 
 openwrt-upgrade: ## Sysupgrade OpenWrt then apply the guest play
 	ansible-playbook openwrt.yml --limit OpenWrt -e openwrt_sysupgrade=true $(ROLE_FLAGS)
-
-openwrt-smoke: ## Probe the deployed proxy exits, Tailscale login and UDP relay
-	ansible-playbook openwrt-smoke.yml --limit OpenWrt $(EXTRA)
 
 arch: ## Bootstrap an Arch Linux or CachyOS host (set LIMIT=<host>)
 	@test -n "$(LIMIT)" || { echo "Set LIMIT=<host> (e.g. make arch LIMIT=localhost or LIMIT=archbox)" >&2; exit 1; }
