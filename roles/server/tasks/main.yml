@@ -74,7 +74,6 @@
     src: prometheus.yml.j2
     dest: "{{ proxy_config_dir }}/prometheus.yml"
     mode: "0644"
-  register: proxy_prometheus_config
   diff: false
   when: "'prometheus' in proxy_services"
 
@@ -185,7 +184,7 @@
       - "label=com.docker.compose.project={{ proxy_compose_project_name }}"
       - --format
       - >-
-        {% raw %}{"id":{{json .ID}},"state":{{json .State}},
+        {% raw %}{"id":{{json .ID}},
         "service":{{json (.Label "com.docker.compose.service")}},
         "oneoff":{{json (.Label "com.docker.compose.oneoff")}}}{% endraw %}
   register: proxy_project_listing
