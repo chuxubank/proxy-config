@@ -3,6 +3,8 @@
   ansible.builtin.include_role:
     name: openwrt
     tasks_from: apk_repositories
+    apply:
+      tags: install
   when: openwrt_apk_repositories is not defined
 
 - name: Install sing-box packages with apk

@@ -1,6 +1,9 @@
 ---
 - name: Include OS-specific install tasks for sing-box
-  ansible.builtin.include_tasks: "{{ sing_box_install_task_file }}"
+  ansible.builtin.include_tasks:
+    file: "{{ sing_box_install_task_file }}"
+    apply:
+      tags: install
   with_first_found:
     - "install_{{ sing_box_install_platform }}.yml"
     - "install_{{ ansible_facts.distribution | lower | replace(' ', '_') }}.yml"

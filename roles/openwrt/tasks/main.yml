@@ -1,11 +1,13 @@
 ---
+# always: --tags install must bootstrap and gather facts before the client
+# includes run, while --skip-tags install must still do both for configuration.
 - name: Ensure OpenWrt has Python
   ansible.builtin.import_tasks: bootstrap_python.yml
-  tags: [service]
+  tags: [always, service]
 
 - name: Gather OpenWrt facts
   ansible.builtin.setup:
-  tags: [service]
+  tags: [always, service]
 
 - name: Read the OpenWrt distribution repositories
   ansible.builtin.import_tasks: apk_repositories.yml

@@ -1,6 +1,9 @@
 ---
 - name: Include OS-specific install tasks for xray
-  ansible.builtin.include_tasks: "{{ item }}"
+  ansible.builtin.include_tasks:
+    file: "{{ item }}"
+    apply:
+      tags: install
   with_first_found:
     - "install_{{ ansible_facts.distribution | lower | replace(' ', '_') }}.yml"
     - "install_{{ ansible_facts.system | lower }}.yml"

@@ -1,7 +1,6 @@
 ---
-- name: Include xray install tasks
-  ansible.builtin.include_tasks: install.yml
-  tags: install
+- name: Load xray installation tasks
+  ansible.builtin.import_tasks: install.yml
 
 - name: Ensure xray config directory exists
   become: "{{ (not xray_on_openwrt) and (use_become | default(false)) }}"

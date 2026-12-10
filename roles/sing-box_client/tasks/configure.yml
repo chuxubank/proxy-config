@@ -7,9 +7,8 @@
   when: ansible_facts['system'] == 'Darwin'
   tags: [never, gateway]
 
-- name: Include sing-box install tasks
-  ansible.builtin.include_tasks: install.yml
-  tags: install
+- name: Load sing-box installation tasks
+  ansible.builtin.import_tasks: install.yml
 
 - name: Ensure sing-box config directory exists
   ansible.builtin.file:

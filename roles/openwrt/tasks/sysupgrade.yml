@@ -25,6 +25,7 @@
   changed_when: true
 
 # Invokes sysupgrade once, then polls the kernel boot ID over SSH.
+# Stock 25.12.5 has busybox id and does not ship whoami.
 - name: Flash OpenWrt once and wait for a new kernel boot ID
   ansible.builtin.reboot:
     reboot_command: >-
@@ -32,29 +33,15 @@
       {{ openwrt_sysupgrade_image_path | quote }}
     connect_timeout: 5
     reboot_timeout: 360
-
-- name: Confirm the booted OpenWrt release and its distribution feeds
-  ansible.builtin.import_tasks: apk_repositories.yml
-  vars:
-    openwrt_apk_expected_release: "{{ openwrt_version }}"
+    test_command: id
 
 - name: Restore Python after OpenWrt sysupgrade
   ansible.builtin.import_tasks: bootstrap_python.yml
   vars:
     openwrt_apk_expected_release: "{{ openwrt_version }}"
 
-- name: Wait for Python-backed Ansible commands after sysupgrade
-  ansible.builtin.wait_for_connection:
-    timeout: 60
-
-- name: Gather and verify OpenWrt facts after sysupgrade
+- name: Refresh OpenWrt facts for the client roles
   ansible.builtin.setup:
-
-- name: Confirm the OpenWrt distribution facts after sysupgrade
-  ansible.builtin.assert:
-    that:
-      - ansible_facts['distribution'] == 'OpenWrt'
-      - ansible_facts['distribution_version'] == openwrt_version
 
 - name: Remove the staged sysupgrade backup if it survived reboot
   ansible.builtin.file:

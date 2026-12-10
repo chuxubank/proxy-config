@@ -6,12 +6,13 @@
   failed_when: false
   check_mode: false
 
+- name: Validate feeds after a flash or before installing Python
+  ansible.builtin.import_tasks: apk_repositories.yml
+  when: openwrt_apk_expected_release is defined or (openwrt_python_check.rc != 0 and not ansible_check_mode)
+
 - name: Bootstrap missing Python on OpenWrt
   when: openwrt_python_check.rc != 0 and not ansible_check_mode
   block:
-    - name: Read the OpenWrt distribution repositories for Python
-      ansible.builtin.import_tasks: apk_repositories.yml
-
     - name: Install the OpenWrt Python runtime from distribution repositories
       ansible.builtin.raw: |
         set -e

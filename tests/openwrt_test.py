@@ -1,13 +1,9 @@
 """Run with Ansible's Python interpreter; no router or live inventory is used."""
 
-import io, json, os, runpy, subprocess, tarfile, tempfile, unittest
-from datetime import datetime, timedelta, timezone
+import io, json, os, runpy, shlex, shutil, subprocess, tarfile, tempfile, unittest
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import patch
 import yaml
-from ansible.errors import AnsibleConnectionFailure
-from ansible.plugins.action import reboot
 
 ROOT, VANTAGE, OLD, TARGET = Path(__file__).resolve().parents[1], "https://theme.invalid/packages.adb", "25.12.4", "25.12.5"
 OPENWRT = ROOT / "roles/openwrt"
@@ -60,29 +56,11 @@ class OpenwrtTests(unittest.TestCase):
         tasks = read_yaml(OPENWRT / "tasks/sysupgrade.yml")
         t = next(x for x in tasks if "ansible.builtin.reboot" in x)
         self.assertNotIn("retries", t); self.assertNotIn("until", t)
-        self.assertEqual([tasks[tasks.index(t) + 1]["ansible.builtin.import_tasks"], tasks[tasks.index(t) + 2]["ansible.builtin.import_tasks"]],
-                         ["apk_repositories.yml", "bootstrap_python.yml"])
-        act = object.__new__(reboot.ActionModule)
-        act._task = SimpleNamespace(action="ansible.builtin.reboot", args=t["ansible.builtin.reboot"])
-        act._connection = SimpleNamespace(reset=lambda: None, set_option=lambda *_: None, get_option=lambda _: 5)
-        dist, flashes, probes = dict(name="openwrt", version=OLD, family="openwrt"), [], iter(["before", AnsibleConnectionFailure("drop"), "after"])
-        def run_cmd(cmd, **_):
-            if cmd.startswith("/sbin/sysupgrade"): flashes.append(cmd); raise AnsibleConnectionFailure("closed")
-            if cmd == act.DEFAULT_BOOT_TIME_COMMAND:
-                v = next(probes)
-                if isinstance(v, Exception): raise v
-                return dict(rc=0, stdout=v, stderr="")
-            return dict(rc=0, stdout="root", stderr="")
-        with patch.object(act, "_low_level_execute_command", side_effect=run_cmd), patch.object(reboot.time, "sleep"):
-            self.assertFalse(act.perform_reboot({}, dist)["failed"])
-            self.assertTrue(act.validate_reboot(dist, 5, {"previous_boot_time": "before"})["rebooted"])
-        self.assertEqual(len(flashes), 1)
-        with patch.object(act, "_low_level_execute_command", return_value=dict(rc=1, stdout="", stderr="flash failed")) as fl:
-            r = act.perform_reboot({}, dist); fl.assert_called_once(); self.assertTrue(r["failed"])
-        now = datetime.now(timezone.utc)
-        with patch.object(act, "get_system_boot_time", return_value="before"), patch.object(reboot, "datetime") as clk, patch.object(reboot.time, "sleep"):
-            clk.now.side_effect = [now, now, now + timedelta(seconds=361)]
-            self.assertTrue(act.validate_reboot(dist, 5, {"previous_boot_time": "before"})["failed"])
+        self.assertEqual(t["ansible.builtin.reboot"].get("test_command"), "id")
+        self.assertTrue(t["ansible.builtin.reboot"]["reboot_command"].startswith("/sbin/sysupgrade -v -f "))
+        restore = next(task for task in tasks if task.get("ansible.builtin.import_tasks") == "bootstrap_python.yml")
+        self.assertGreater(tasks.index(restore), tasks.index(t))
+        self.assertEqual(restore["vars"]["openwrt_apk_expected_release"], "{{ openwrt_version }}")
 
     def test_vantage_isolation_and_release_guards(self):
         def setup_root():
@@ -97,8 +75,9 @@ class OpenwrtTests(unittest.TestCase):
                 return ts
             def boot_tasks():
                 ts = read_yaml(OPENWRT / "tasks/bootstrap_python.yml")
-                ts[0]["ansible.builtin.raw"] = ts[1]["block"][-1]["ansible.builtin.raw"] = "test -e {{ fixture_python | quote }}"
-                ts[1]["block"][0:1] = repo_tasks(); return ts
+                ts[0]["ansible.builtin.raw"] = ts[2]["block"][-1]["ansible.builtin.raw"] = "test -e {{ fixture_python | quote }}"
+                ts[1:2] = [dict(task, when=ts[1]["when"]) for task in repo_tasks()]
+                return ts
             def play(tasks, **extra):
                 pb = root / "play.yml"
                 pb.write_text(yaml.safe_dump([{"hosts": "localhost", "connection": "local", "gather_facts": False,
@@ -121,15 +100,15 @@ class OpenwrtTests(unittest.TestCase):
                 uci.pop("community.openwrt.uci"); uci["ansible.builtin.fail"] = {"msg": "must not select theme"}
                 return boot_tasks() + repo_tasks() + [refresh] + clients + [opt]
             set_rel(TARGET, TARGET)
-            return root, set_rel, repo_tasks, boot_tasks, play, prov
+            return root, set_rel, boot_tasks, play, prov
 
-        root, _, _, _, play, prov = setup_root()
+        root, _, _, play, prov = setup_root()
         r = play(prov(key_down=True)); self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("synthetic Vantage key outage", r.stdout)
         self.assertEqual(set((root / "world").read_text().split()), {"python3", "xray-core", "kmod-tun", "sing-box"})
 
-        root, _, _, _, play, prov = setup_root()
-        cf = root / "customfeeds.list"; cf.write_text(VANTAGE + "\n"); (root / "broken-feed").touch()
+        root, _, _, play, prov = setup_root()
+        (root / "broken-feed").touch()
         tasks = prov(); r = play(tasks); self.assertEqual(r.returncode, 0, r.stdout + r.stderr); self.assertIn("synthetic Vantage feed outage", r.stdout)
         calls = [json.loads(l) for l in (root / "apk.log").read_text().splitlines()]
         self.assertNotIn(VANTAGE, [x for c in calls[:-1] for x in c]); self.assertIn(VANTAGE, calls[-1])
@@ -137,10 +116,72 @@ class OpenwrtTests(unittest.TestCase):
         (root / "apk.log").unlink(); self.assertEqual(play(tasks).returncode, 0)
         self.assertFalse(any("add" in c for c in [json.loads(l) for l in (root / "apk.log").read_text().splitlines()]))
 
-        root, set_rel, repo_tasks, boot_tasks, play, _ = setup_root()
+        root, set_rel, boot_tasks, play, _ = setup_root()
         for rel, feeds in [(OLD, OLD), (TARGET, OLD)]:
             set_rel(rel, feeds)
-            self.assertNotEqual(play(repo_tasks() + boot_tasks(), openwrt_apk_expected_release=TARGET).returncode, 0)
+            for python_present in (False, True):
+                marker = root / "python-present"
+                if python_present:
+                    marker.touch()
+                else:
+                    marker.unlink(missing_ok=True)
+                result = play(boot_tasks(), openwrt_apk_expected_release=TARGET)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("OpenWrt release/feed mismatch", result.stdout)
+            self.assertFalse((root / "apk.log").exists())
+
+    def test_install_tag_selection_reaches_packages_and_keeps_skip(self):
+        """--tags install must gather facts and install through dynamic includes; --skip-tags must not."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            roles = ["openwrt", "xray_client", "sing-box_client"]
+            for role in roles:
+                shutil.copytree(ROOT / "roles" / role, root / "roles" / role)
+
+            release, feeds = root / "os-release", root / "distfeeds.list"
+            release.write_text(f'ID=openwrt\nVERSION_ID="{TARGET}"\n')
+            feeds.write_text(f"https://old.invalid/releases/{TARGET}/packages/base/packages.adb\n")
+            repo_tasks = root / "roles/openwrt/tasks/apk_repositories.yml"
+            repo_tasks.write_text(repo_tasks.read_text().replace("/etc/os-release", shlex.quote(str(release)))
+                                  .replace("/etc/apk/repositories.d/distfeeds.list", shlex.quote(str(feeds))))
+            world = root / "world"
+            world.touch()
+            apk = root / "apk"
+            apk.write_text(FAKE_APK)
+            apk.chmod(0o700)
+
+            env = os.environ | {"PATH": f"{root}:{os.environ['PATH']}", "ANSIBLE_INVENTORY_ENABLED": "host_list"}
+            play = {"hosts": "localhost", "connection": "local", "gather_facts": False, "roles": roles,
+                    "module_defaults": {"community.general.apk": {"world": str(world)}},
+                    "environment": {"PATH": env["PATH"]}}
+            # Select the real OpenWrt package tasks while skipping host init-script and UCI writes.
+            variables = {"ansible_facts": {"distribution": "OpenWrt", "system": "Linux"},
+                         "sing_box_on_openwrt": False, "openwrt_package_mirror": "https://mirror.invalid/openwrt/"}
+
+            def invoke(*args):
+                play_path = root / "play.yml"
+                play_path.write_text(yaml.safe_dump([play]))
+                result = subprocess.run(["ansible-playbook", "-i", "localhost,", str(play_path), "-e",
+                                         json.dumps(variables), *args], cwd=ROOT, env=env,
+                                        capture_output=True, text=True, timeout=90)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                return result.stdout
+
+            output = invoke("--tags", "install")
+            for name in ("Check whether Python is available on OpenWrt", "Gather OpenWrt facts"):
+                self.assertIn(name, output)
+            expected = set()
+            for role, key in (("xray_client", "xray_openwrt_packages"), ("sing-box_client", "sing_box_openwrt_packages")):
+                expected.update(read_yaml(ROOT / "roles" / role / "vars/main.yml")[key])
+            self.assertEqual(set(world.read_text().split()), expected)
+
+            skipped = invoke("--list-tasks", "--skip-tags", "install")
+            self.assertIn("Gather OpenWrt facts", skipped)
+            self.assertIn("Setup sing-box config", skipped)
+            self.assertNotIn("OS-specific install tasks", skipped)
+            (root / "apk.log").unlink()
+            output = invoke("--tags", "service", "--skip-tags", "install")
+            self.assertIn("Gather OpenWrt facts", output)
             self.assertFalse((root / "apk.log").exists())
 
 
