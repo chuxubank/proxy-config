@@ -69,6 +69,15 @@ The Linux job also checks the OpenWrt profiles with the upstream sing-box and
 Xray core versions used on the guest. Update both the release URL and SHA-256
 in that job when changing its compatibility baseline.
 
+* Proxmox offline disk growth
+
+While preparing the guest disk, the role takes a Proxmox VM lock. If a write
+fails, it keeps the guest stopped and locked. Correct the reported disk or
+storage error and rerun =make pve= on the same node. The role recognizes its
+lock using root-owned state under =/var/lib/pve-openwrt/= and releases it after
+a successful retry. Forcing a start or manually clearing the lock during
+preparation can damage the filesystem.
+
 * Disk cleanup
 
 Cleanup is an explicit maintenance operation, not part of =make server=.

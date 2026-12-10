@@ -28,8 +28,8 @@
     creates: "{{ openwrt_image_path }}"
   when: openwrt_image_archive_path is search("\\.gz$")
 
-- name: Ensure OpenWrt VM exists
-  community.proxmox.proxmox_kvm:
+- name: Create the OpenWrt VM if missing
+  community.proxmox.proxmox_kvm: &openwrt_vm_settings
     node: "{{ openwrt_proxmox_node }}"
     vmid: "{{ openwrt_vm_id }}"
     name: "{{ openwrt_vm_name }}"
@@ -45,7 +45,7 @@
     ostype: l26
     onboot: "{{ openwrt_vm_onboot }}"
     state: present
-    update: true
+    update: false
 
 - name: Prepare the OpenWrt VM disk
   ansible.builtin.script:
@@ -62,33 +62,12 @@
   register: openwrt_disk_result
   changed_when: "'Changed OpenWrt disk' in (openwrt_disk_result.stdout | default(''))"
 
-- name: Refresh OpenWrt VM config
-  ansible.builtin.command:
-    argv:
-      - qm
-      - config
-      - "{{ openwrt_vm_id }}"
-  register: openwrt_vm_config
-  changed_when: false
-
-- name: Ensure OpenWrt VM settings
+# Finish interrupted disk preparation before sending configuration updates to a locked VM.
+- name: Apply OpenWrt VM settings after disk preparation
   community.proxmox.proxmox_kvm:
-    node: "{{ openwrt_proxmox_node }}"
-    vmid: "{{ openwrt_vm_id }}"
+    <<: *openwrt_vm_settings
     boot: "order={{ openwrt_vm_disk_interface }}"
-    onboot: "{{ openwrt_vm_onboot }}"
     update: true
-  when:
-    - not ansible_check_mode
-    - >-
-      openwrt_vm_config.stdout is not search(
-        '^boot: order=' ~ openwrt_vm_disk_interface,
-        multiline=True
-      )
-      or openwrt_vm_config.stdout is not search(
-        '^onboot: ' ~ (openwrt_vm_onboot | ternary('1', '0')),
-        multiline=True
-      )
 
 - name: Start OpenWrt VM
   community.proxmox.proxmox_kvm:
