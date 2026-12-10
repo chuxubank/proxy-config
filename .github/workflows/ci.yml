@@ -70,6 +70,28 @@ jobs:
       - name: Run CI
         run: make ci
 
+      - name: Validate OpenWrt profiles with the deployed core versions
+        run: |
+          set -euo pipefail
+          tmp=$(mktemp -d)
+          cd "$tmp"
+          curl -fsSLo sing-box.tar.gz \
+            https://github.com/SagerNet/sing-box/releases/download/v1.13.21/sing-box-1.13.21-linux-amd64.tar.gz
+          curl -fsSLo xray.zip \
+            https://github.com/XTLS/Xray-core/releases/download/v26.11.9/Xray-linux-64.zip
+          sha256sum --check <<'SUMS'
+          24f9ef8e7234e13e71e74c3598a4164c5fe07b7b67ccc6e96cf68b54789f72cd  sing-box.tar.gz
+          b651f7e1d9966ee2c1b1ee1bf8b52c72771824d3065dce96bbc8bcc19ed95f82  xray.zip
+          SUMS
+          tar xzf sing-box.tar.gz
+          unzip -q xray.zip xray
+          profiles="$GITHUB_WORKSPACE/tests/.render"
+          for profile in "$profiles"/openwrt.json.test "$profiles"/openwrt-relay-override.json.test; do
+            sudo ./sing-box-1.13.21-linux-amd64/sing-box check -c "$profile"
+          done
+          cp "$profiles/openwrt-xray.json.test" xray.json
+          ./xray run -test -c xray.json
+
       - name: Stage rendered profiles
         run: |
           mkdir -p "${{ runner.temp }}/sing-box-profiles"

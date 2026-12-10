@@ -47,9 +47,10 @@ All targets accept =LIMIT=, =TAGS=, =SKIP_TAGS=, and =EXTRA= where applicable.
   make diff PLAYBOOK=server.yml EXTRA="--ask-vault-pass"
 #+end_src
 
-Each apply target invokes one playbook. A =LIMIT= pattern therefore cannot
-select hosts that belong to another play. =local.yml= and =pve.yml= also stay
-on the static inventory, so those runs do not query Proxmox.
+The VPS, workstation and PVE Make targets use the static inventory. Only
+OpenWrt guest operations need Proxmox discovery. =pull= and =reload= select
+their own task tags. The OpenWrt apply targets pass =TAGS= and =SKIP_TAGS=
+through to Ansible.
 
 * Validation workflow
 
@@ -64,6 +65,9 @@ Run the following before applying changes:
 CI validates Ansible syntax, =ansible-lint= (=production= profile), service
 selection/templates with Docker Compose, sing-box profiles, and rendered
 profiles with the Linux, macOS, and Windows sing-box binaries where available.
+The Linux job also checks the OpenWrt profiles with the upstream sing-box and
+Xray core versions used on the guest. Update both the release URL and SHA-256
+in that job when changing its compatibility baseline.
 
 * Disk cleanup
 
@@ -103,6 +107,14 @@ its address as gateway and DNS while the main router remains the primary router.
 the WAN, =make openwrt-wan= uses the =ddns= subkey of =Network/Home/ASUS= on TCP
 8022. That port is the ASUS forward, not the address written into the LAN
 configuration.
+
+Run =make openwrt-smoke= after deployment. For WAN SSH, use
+=make openwrt-smoke EXTRA='-e openwrt_via_wan=true'=. It probes TLS to the
+Tailscale control plane through each SOCKS listener, checks the current
+sing-box process's last logged Tailscale state, and verifies that process
+owns the configured UDP relay socket. If the login transition has rotated
+out of the OpenWrt system log, the login check reports missing evidence.
+Relay forwarding between two other peers needs a separate end-to-end test.
 
 * MCP
 

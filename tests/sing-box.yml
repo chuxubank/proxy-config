@@ -104,6 +104,15 @@
         sing_box_tailscale_relay_static_endpoints:
           - 198.51.100.20:40001
 
+    - name: Render Xray transport profile for the OpenWrt binary check
+      ansible.builtin.template:
+        src: "{{ playbook_dir }}/../roles/xray_client/templates/openwrt.json.j2"
+        dest: "{{ sing_box_ci_render_dir }}/openwrt-xray.json.test"
+        mode: "0600"
+      vars:
+        xray_on_openwrt: true
+        xray_log_level: warning
+
     - name: Restore workstation template branch
       ansible.builtin.set_fact:
         sing_box_on_openwrt: false

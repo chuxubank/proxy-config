@@ -14,11 +14,11 @@ TAGS_FLAG        = $(if $(TAGS),--tags $(TAGS),)
 SKIP_TAGS_FLAG   = $(if $(SKIP_TAGS),--skip-tags $(SKIP_TAGS),)
 CHECK_FLAGS      = $(LIMIT_FLAG) $(TAGS_FLAG) $(SKIP_TAGS_FLAG) $(EXTRA)
 ROLE_FLAGS       = $(TAGS_FLAG) $(SKIP_TAGS_FLAG) $(EXTRA)
-# openwrt.yml is the only play that needs the dynamic Proxmox inventory.
-PLAYBOOK_INVENTORY = $(if $(filter openwrt.yml,$(notdir $(PLAYBOOK))),,--inventory inventory.yml)
+# Only guest plays need the dynamic Proxmox inventory.
+PLAYBOOK_INVENTORY = $(if $(filter openwrt.yml openwrt-smoke.yml,$(notdir $(PLAYBOOK))),,--inventory inventory.yml)
 
 .PHONY: help deps syntax check diff local local-install server pve openwrt openwrt-wan openwrt-upgrade arch pull \
-        reload mcp lint cleanup test-services test ci android
+        reload mcp lint cleanup test-services test ci android openwrt-smoke
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) \
@@ -38,6 +38,7 @@ syntax: ## Fast parse validation without querying dynamic inventory
 	ansible-playbook local.yml --inventory inventory.yml --syntax-check $(EXTRA)
 	ansible-playbook pve.yml --inventory inventory.yml --syntax-check $(EXTRA)
 	ansible-playbook openwrt.yml --inventory inventory.yml --syntax-check $(EXTRA)
+	ansible-playbook openwrt-smoke.yml --inventory inventory.yml --syntax-check $(EXTRA)
 	ansible-playbook server.yml --inventory inventory.yml --syntax-check $(EXTRA)
 	ansible-playbook cleanup.yml --inventory inventory.yml --syntax-check $(EXTRA)
 	ansible-playbook arch.yml --inventory inventory.yml --syntax-check $(EXTRA)
@@ -59,19 +60,22 @@ local-install: ## Apply workstation changes including binary installs
 	ansible-playbook local.yml --inventory inventory.yml --limit localhost $(ROLE_FLAGS)
 
 server: ## Deploy to the VPS group
-	ansible-playbook server.yml $(LIMIT_FLAG) $(ROLE_FLAGS)
+	ansible-playbook server.yml --inventory inventory.yml $(LIMIT_FLAG) $(ROLE_FLAGS)
 
 pve: ## Apply the Proxmox play
-	ansible-playbook pve.yml --inventory inventory.yml --limit pve_group $(EXTRA)
+	ansible-playbook pve.yml --inventory inventory.yml --limit pve_group $(ROLE_FLAGS)
 
 openwrt: ## Apply the OpenWrt play
-	ansible-playbook openwrt.yml --limit OpenWrt $(EXTRA)
+	ansible-playbook openwrt.yml --limit OpenWrt $(ROLE_FLAGS)
 
 openwrt-wan: ## Apply the OpenWrt play through the WAN SSH forward
-	ansible-playbook openwrt.yml --limit OpenWrt -e openwrt_via_wan=true $(EXTRA)
+	ansible-playbook openwrt.yml --limit OpenWrt -e openwrt_via_wan=true $(ROLE_FLAGS)
 
 openwrt-upgrade: ## Sysupgrade OpenWrt then apply the guest play
-	ansible-playbook openwrt.yml --limit OpenWrt -e openwrt_sysupgrade=true $(EXTRA)
+	ansible-playbook openwrt.yml --limit OpenWrt -e openwrt_sysupgrade=true $(ROLE_FLAGS)
+
+openwrt-smoke: ## Probe the deployed proxy exits, Tailscale login and UDP relay
+	ansible-playbook openwrt-smoke.yml --limit OpenWrt $(EXTRA)
 
 arch: ## Bootstrap an Arch Linux or CachyOS host (set LIMIT=<host>)
 	@test -n "$(LIMIT)" || { echo "Set LIMIT=<host> (e.g. make arch LIMIT=localhost or LIMIT=archbox)" >&2; exit 1; }
@@ -82,16 +86,16 @@ arch: ## Bootstrap an Arch Linux or CachyOS host (set LIMIT=<host>)
 	fi
 
 pull: ## Pull images and recreate containers that use a new one
-	ansible-playbook server.yml $(LIMIT_FLAG) --tags pull $(EXTRA)
+	ansible-playbook server.yml --inventory inventory.yml $(LIMIT_FLAG) --tags pull $(SKIP_TAGS_FLAG) $(EXTRA)
 
 reload: ## Pull images and recreate the deployed Compose project
-	ansible-playbook server.yml $(LIMIT_FLAG) --tags pull,reload $(EXTRA)
+	ansible-playbook server.yml --inventory inventory.yml $(LIMIT_FLAG) --tags pull,reload $(SKIP_TAGS_FLAG) $(EXTRA)
 
 cleanup: ## Explicit VPS image/APT cleanup; preserve containers, volumes and logs
-	ansible-playbook cleanup.yml --inventory inventory.yml $(LIMIT_FLAG) $(EXTRA)
+	ansible-playbook cleanup.yml --inventory inventory.yml $(LIMIT_FLAG) $(ROLE_FLAGS)
 
 mcp: ## Probe MCP servers through ansible.mcp
-	ansible-playbook mcp.yml --inventory inventory.yml $(EXTRA)
+	ansible-playbook mcp.yml --inventory inventory.yml $(LIMIT_FLAG) $(ROLE_FLAGS)
 
 lint: ## Run ansible-lint if available
 	@if command -v ansible-lint >/dev/null 2>&1; then \
@@ -104,6 +108,12 @@ lint: ## Run ansible-lint if available
 	fi
 
 test-services: ## Validate service lists, templates and client disable paths locally
+	python3 -B tests/test_make_targets.py
+	python3 -B tests/pve_disk.py
+	@py=$$(ansible --version | sed -n 's/.*python version.*(\([^)]*\))[[:space:]]*$$/\1/p'); \
+	test -n "$$py"; \
+	"$$py" -B tests/openwrt_test.py
+	python3 -B tests/client-output.py
 	ansible-playbook tests/services.yml --inventory tests/inventory.yml $(EXTRA)
 	ansible-playbook tests/client-services.yml --inventory tests/inventory.yml $(EXTRA)
 
@@ -115,4 +125,4 @@ test: test-services ## Render and validate sing-box client profiles
 ci: syntax lint test ## CI checks (syntax, lint, and profile/service validation)
 
 android: ## Install sing-box on the USB device and open its profile import
-	ansible-playbook android.yml --inventory inventory.yml $(EXTRA)
+	ansible-playbook android.yml --inventory inventory.yml $(ROLE_FLAGS)
