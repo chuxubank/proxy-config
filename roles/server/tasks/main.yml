@@ -13,6 +13,8 @@
   ansible.posix.synchronize:
     src: files/
     delete: true
+    checksum: true
+    times: false
     rsync_opts:
       - "--exclude=grafana/dashboards/*.json"
       - "--exclude=.env"
@@ -21,9 +23,13 @@
       - "--exclude=asspp/mnt/"
       - "--exclude=rss/extensions/"
       - "--exclude=prometheus.yml"
-    dest: "{{ proxy_config_dir }}"
-    dest_port: "{{ ansible_port | int }}"
-  when: not ansible_check_mode
+    dest: "{{ proxy_config_dir }}/"
+    dest_port: "{{ ansible_port | default(22) | int }}"
+  register: proxy_static_sync
+  changed_when: >-
+    proxy_static_sync.changed or
+    proxy_static_sync.stdout_lines | default([]) | select('match', '^\*deleting +') | list | length > 0
+  diff: false
 
 - name: Download Grafana dashboards
   ansible.builtin.get_url:
@@ -41,6 +47,7 @@
     regexp: '\$\{DS_PROMETHEUS\}'
     replace: prometheus
   loop: "{{ grafana_dashboards }}"
+  diff: false
   when:
     - not ansible_check_mode
     - "'grafana' in proxy_services"
@@ -50,6 +57,8 @@
     src: Caddyfile.j2
     dest: "{{ proxy_config_dir }}/caddy/Caddyfile"
     mode: "0644"
+  register: proxy_caddy_config
+  diff: false
   when: "'caddy' in proxy_services"
 
 - name: Render Compose environment
@@ -57,6 +66,7 @@
     src: env.j2
     dest: "{{ proxy_config_dir }}/.env"
     mode: "0600"
+  register: proxy_env_config
   diff: false
 
 - name: Render Prometheus configuration
@@ -64,6 +74,8 @@
     src: prometheus.yml.j2
     dest: "{{ proxy_config_dir }}/prometheus.yml"
     mode: "0644"
+  register: proxy_prometheus_config
+  diff: false
   when: "'prometheus' in proxy_services"
 
 - name: Render Xray config
@@ -72,19 +84,34 @@
     dest: "{{ proxy_config_dir }}/xray/config.json"
     # Bind-mounted and read by the container's non-root process.
     mode: "0644"
+  register: proxy_xray_config
   diff: false
   when: "'xray' in proxy_services"
 
-# Validate and pull before stopping anything. Pull uses the last deployed
-# Compose files and does not sync or render configuration. Recreate afterwards
-# so a moved tag such as magpie:stable replaces the running container. reload
-# removes the whole project first, so it skips this narrower recreate.
+- name: Fingerprint managed bind mounts
+  ansible.builtin.command:
+    argv:
+      - python3
+      - -c
+      - "{{ lookup('file', role_path ~ '/files/compose-bind-digests.py') }}"
+      - "{{ proxy_config_dir }}"
+    expand_argument_vars: false
+  register: proxy_bind_digests
+  check_mode: false
+  changed_when: false
+  no_log: true
+  tags: [always]
+  when:
+    - proxy_services | length > 0
+    - ansible_run_tags | intersect(['all', 'pull', 'reload']) | length > 0
+
 - name: Pull selected Compose images
   community.docker.docker_compose_v2_pull:
     project_src: "{{ proxy_config_dir }}"
     project_name: "{{ proxy_compose_project_name }}"
     files: [compose.yml]
     profiles: "{{ proxy_services }}"
+  environment: "{{ proxy_bind_digests.stdout | from_json }}"
   tags: [pull]
   when:
     - not ansible_check_mode
@@ -99,6 +126,7 @@
     state: present
     pull: never
     recreate: auto
+  environment: "{{ proxy_bind_digests.stdout | from_json }}"
   tags: [pull]
   when:
     - not ansible_check_mode
@@ -107,8 +135,6 @@
     - "'reload' not in ansible_run_tags"
     - "'all' not in ansible_run_tags"
 
-# The project is exclusively managed here. down removes all its containers,
-# including old profiles/orphans, but keeps named volumes and bind-mounted data.
 - name: Stop the managed Compose project without deleting volumes
   community.docker.docker_compose_v2:
     project_src: "{{ proxy_config_dir }}"
@@ -119,15 +145,20 @@
     remove_orphans: true
     remove_volumes: false
   tags: [reload]
-  when: not ansible_check_mode
+  when:
+    - not ansible_check_mode
+    - "'reload' in ansible_run_tags"
 
-# Recreate every deployment so bind-mounted configs are also reloaded on retry.
-- name: Start selected Compose services
+# Compose stores bind fingerprints as labels; retries still recreate stale containers.
+- name: Converge selected Compose services
   community.docker.docker_compose_v2:
     project_src: "{{ proxy_config_dir }}"
     project_name: "{{ proxy_compose_project_name }}"
     files: [compose.yml]
     profiles: "{{ proxy_services }}"
+    pull: missing
+    recreate: auto
+  environment: "{{ proxy_bind_digests.stdout | from_json }}"
   tags: [reload]
   when:
     - not ansible_check_mode
@@ -139,5 +170,50 @@
 - name: Keep magpie on its update channel
   ansible.builtin.import_tasks: magpie_channel.yml
 
-- name: Send Anthropic through WARP
+- name: Reconcile Magpie's managed WARP proxy
   ansible.builtin.import_tasks: magpie_warp.yml
+
+- name: List project containers for reconciliation and check-mode plan
+  ansible.builtin.command:
+    argv:
+      - docker
+      - container
+      - ls
+      - --all
+      - --no-trunc
+      - --filter
+      - "label=com.docker.compose.project={{ proxy_compose_project_name }}"
+      - --format
+      - >-
+        {% raw %}{"id":{{json .ID}},"state":{{json .State}},
+        "service":{{json (.Label "com.docker.compose.service")}},
+        "oneoff":{{json (.Label "com.docker.compose.oneoff")}}}{% endraw %}
+  register: proxy_project_listing
+  check_mode: false
+  changed_when: false
+  failed_when: not ansible_check_mode and proxy_project_listing.rc != 0
+
+- name: Stop and remove containers for disabled services while retaining volumes
+  vars:
+    proxy_disabled: >-
+      {{ proxy_project_listing.stdout_lines | map('from_json') | rejectattr('service', 'in', proxy_services) | list }}
+  ansible.builtin.command:
+    argv: "{{ ['docker', 'container', item] + (proxy_disabled | map(attribute='id') | list) }}"
+  loop: [stop, rm]
+  changed_when: true
+  when: not ansible_check_mode and proxy_disabled | length > 0
+
+- name: Show the planned deployment changes in check mode
+  vars:
+    entries: "{{ proxy_project_listing.stdout_lines | default([]) | map('from_json') | list }}"
+    active: "{{ entries | selectattr('service', 'in', proxy_services) | rejectattr('oneoff', 'equalto', 'True') | list }}"
+  ansible.builtin.debug:
+    msg:
+      selected: "{{ proxy_services }}"
+      rsync: "{{ proxy_static_sync.stdout_lines | default([]) }}"
+      create: "{{ proxy_services | difference(active | map(attribute='service')) | sort if proxy_project_listing.rc == 0 else 'unknown' }}"
+      remove: >-
+        {{ entries | rejectattr('service', 'in', proxy_services) | map(attribute='service')
+           | unique | sort if proxy_project_listing.rc == 0 else 'unknown' }}
+      env_changed: "{{ proxy_env_config is changed }}"
+  when: ansible_check_mode

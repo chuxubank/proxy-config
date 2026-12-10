@@ -42,8 +42,10 @@ to =true= on a host to refuse subscription sign-in. Deploy also runs
 (=stable= by default, or =every=). The image tag does not choose that channel.
 
 When =warp= is selected, deploy sets the =proxy= of each Anthropic and Claude
-Code provider to =socks5h://warp:9091=. Other providers stay direct. A provider
-added later is updated on the next deploy. The catalog stays in the container;
+Code provider to =socks5h://warp:9091= by default. When =warp= is disabled but
+=magpie= remains selected, deploy removes that setting only where it matches
+=magpie_anthropic_proxy= exactly. Custom proxy settings and non-Anthropic
+providers are not changed by removal. The catalog stays in the container;
 it is not copied onto the host.
 
 The proxy services are selected for =bwg-cn2-gia=. The other Compose services
@@ -79,22 +81,35 @@ Xray's clean-IP routes use =direct= instead of a WARP outbound.
 
 * Applying changes
 
-A normal deployment pulls selected images, then runs =down/up=. This removes
-containers for disabled services and reloads bind-mounted configuration even
-after a failed previous attempt. There is brief whole-project downtime. Named
-volumes and bind-mounted application data are retained.
+A normal deployment synchronizes files, renders configuration, pulls selected
+images, and lets Compose converge the selected services without taking the
+whole project down. Unchanged services stay up. Compose recreates containers
+for changes to their image, service configuration, or managed bind-mounted
+configuration. The bind fingerprint on each container is compared on every
+apply, so a retry still applies a file written by a previous failed deploy.
+The first deployment with bind fingerprints can recreate those services once.
+
+Containers for disabled services are removed explicitly. An empty selection
+removes all containers in the managed project without starting anything.
+Named volumes and bind-mounted application data are retained.
 
 #+begin_src sh :results output silent
   make diff PLAYBOOK=server.yml LIMIT=bwg-cn2-gia
   make server LIMIT=bwg-cn2-gia
 #+end_src
 
-=make pull= pulls selected images and recreates containers whose image changed.
-It does not sync files, render configuration, or remove the rest of the project.
-=make reload= pulls those images and then recreates the already deployed Compose
-project, including containers whose image did not change. Neither syncs files nor
-renders configuration. Run a normal deployment first after changing
-=proxy_services= so that the Compose files and environment are synchronized.
+The dry-run lists rsync changes (including deletions), selected services, and
+planned container changes it can determine without applying files. It reports
+changes to generated configuration without printing its contents. It does not
+contact image registries, so it cannot predict whether a remote image has moved.
+Compose makes its usual image and service-configuration comparisons on apply.
+
+=make pull= pulls selected images and lets Compose reconcile the already deployed
+configuration and images. It does not sync files, render configuration, or remove
+disabled services. =make reload= pulls those images and then takes the deployed
+project down and back up, including services whose image did not change. Neither
+syncs files nor renders configuration. Run a normal deployment first after
+changing =proxy_services= so the files and environment are synchronized.
 
 * Adding or moving a VPS
 

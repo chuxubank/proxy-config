@@ -28,8 +28,22 @@ services:
       - ./caddy/site:/srv
       - caddy_data:/data
       - caddy_config:/config
-    env_file:
-      - path: .env
+    environment:
+      DOMAIN: "${DOMAIN:-localhost}"
+      EMAIL: "${EMAIL:-}"
+      CF_API_TOKEN: "${CF_API_TOKEN:-}"
+      XHTTP_PATH: "${XHTTP_PATH:-}"
+      XHTTP_PORT: "${XHTTP_PORT:-}"
+      RSS_SUB_DOMAIN: "${RSS_SUB_DOMAIN:-rss}"
+      RSSHUB_SUB_DOMAIN: "${RSSHUB_SUB_DOMAIN:-rsshub}"
+      ASSPP_SUB_DOMAIN: "${ASSPP_SUB_DOMAIN:-asspp}"
+      MAGPIE_SUB_DOMAIN: "${MAGPIE_SUB_DOMAIN:-magpie}"
+      GRAFANA_SUB_DOMAIN: "${GRAFANA_SUB_DOMAIN:-grafana}"
+      PROM_SUB_DOMAIN: "${PROM_SUB_DOMAIN:-prometheus}"
+      PROM_USER: "${PROM_USER:-}"
+      PROM_PASSWORD_HASH: "${PROM_PASSWORD_HASH:-}"
+    labels:
+      proxy.bind-sha256: "${PROXY_CADDY_BIND_SHA256:-}"
     logging: *default-logging
 
   prometheus:
@@ -46,6 +60,8 @@ services:
     volumes:
       - ./prometheus.yml:/etc/prometheus/prometheus.yml
       - prometheus_data:/prometheus
+    labels:
+      proxy.bind-sha256: "${PROXY_PROMETHEUS_BIND_SHA256:-}"
     expose:
       - "9090"
 
@@ -65,6 +81,8 @@ services:
     environment:
       - GF_SERVER_ROOT_URL=https://${GRAFANA_SUB_DOMAIN:-grafana}.${DOMAIN:-localhost}
       - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD:-}
+    labels:
+      proxy.bind-sha256: "${PROXY_GRAFANA_BIND_SHA256:-}"
     expose:
       - "3000"
 
@@ -88,6 +106,8 @@ services:
     volumes:
       - ./xray/:/usr/local/etc/xray/
       - caddy_data:/data
+    labels:
+      proxy.bind-sha256: "${PROXY_XRAY_BIND_SHA256:-}"
     logging: *default-logging
 
   warp:

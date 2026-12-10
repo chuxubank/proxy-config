@@ -4,7 +4,9 @@
     magpie_gateway_key: >-
       {{ lookup('community.general.passwordstore', magpie_pass_path, subkey='gateway-key') }}
   no_log: true
-  when: "'magpie' in proxy_services"
+  when:
+    - not ansible_check_mode
+    - "'magpie' in proxy_services"
 
 - name: Install the shared gateway key when its name is absent
   ansible.builtin.command:

@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Point Anthropic providers at a proxy. Leaves every other provider alone.
+"""Manage the WARP proxy on Anthropic providers.
 
 PATH PROXY updates that file and prints "updated" when it changes.
 "- PROXY" reads JSON on stdin and, when it changes, writes JSON to stdout and
 "updated" to stderr.
 "--docker PROXY" reads and replaces /config/magpie/providers.json inside the
 magpie container. The catalog is never written on the host.
+Append --remove to clear a proxy only if it matches PROXY exactly.
 """
 
 import json
@@ -31,8 +32,8 @@ def anthropic(provider):
     return False
 
 
-def apply_proxy(data, proxy):
-    """Set proxy on Anthropic providers. Return True when data changed."""
+def apply_proxy(data, proxy, remove=False):
+    """Set or clear the managed proxy. Return True when data changed."""
     providers = data.get("providers") if isinstance(data, dict) else None
     if not isinstance(providers, list):
         return False
@@ -40,10 +41,12 @@ def apply_proxy(data, proxy):
     for provider in providers:
         if not isinstance(provider, dict) or not anthropic(provider):
             continue
-        if provider.get("proxy") == proxy:
-            continue
-        provider["proxy"] = proxy
-        changed = True
+        if remove and provider.get("proxy") == proxy:
+            del provider["proxy"]
+            changed = True
+        elif not remove and provider.get("proxy") != proxy:
+            provider["proxy"] = proxy
+            changed = True
     return changed
 
 
@@ -69,12 +72,12 @@ def write_docker(payload):
     )
 
 
-def update_docker(proxy):
+def update_docker(proxy, remove):
     raw = subprocess.check_output(
         ["docker", "exec", "magpie", "cat", "/config/magpie/providers.json"]
     )
     data = json.loads(raw)
-    if not apply_proxy(data, proxy):
+    if not apply_proxy(data, proxy, remove):
         return False
     write_docker(dump(data))
     return True
@@ -82,24 +85,25 @@ def update_docker(proxy):
 
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
-    if len(argv) != 2:
-        print("usage: magpie-anthropic-proxy.py PATH|--|-|--docker PROXY", file=sys.stderr)
+    remove = len(argv) == 3 and argv[-1] == "--remove"
+    if len(argv) != 2 and not remove:
+        print("usage: magpie-anthropic-proxy.py PATH|-|--docker PROXY [--remove]", file=sys.stderr)
         return 2
-    target, proxy = argv
+    target, proxy = argv[:2]
     if target == "--docker":
-        if update_docker(proxy):
+        if update_docker(proxy, remove):
             print("updated")
         return 0
     if target == "-":
         data = json.load(sys.stdin)
-        if not apply_proxy(data, proxy):
+        if not apply_proxy(data, proxy, remove):
             return 0
         sys.stdout.write(dump(data))
         print("updated", file=sys.stderr)
         return 0
     with open(target, encoding="utf-8") as handle:
         data = json.load(handle)
-    if not apply_proxy(data, proxy):
+    if not apply_proxy(data, proxy, remove):
         return 0
     with open(target, "w", encoding="utf-8") as handle:
         handle.write(dump(data))

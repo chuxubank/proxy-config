@@ -32,6 +32,10 @@
       REALITY_SHORT_ID: abcd1234
       XHTTP_PORT: 2022
       XHTTP_PATH: /ci-test
+    magpie_fixture_env:
+      PATH: "{{ render_dir }}:{{ lookup('env', 'PATH') }}"
+      FAKE_DOCKER_OUT: "{{ render_dir }}/streamed-providers.json"
+      FAKE_DOCKER_CMD: "{{ render_dir }}/streamed-providers.cmd"
   tasks:
     - name: Validate service selection locally
       ansible.builtin.include_role:
@@ -181,6 +185,28 @@
         native_selection.rc != 0
         or native_selection.stdout_lines | sort != proxy_services | sort
         or native_selection.stderr | trim | length > 0
+      when: compose_command | length > 0
+
+    - name: Compare native Compose hashes across an Xray bind revision
+      ansible.builtin.command:
+        argv: >-
+          {{ compose_command + ['--file', 'compose.yml', '--profile', 'caddy', '--profile', 'xray',
+                                'config', '--hash=*'] }}
+        chdir: "{{ render_dir }}"
+      environment:
+        PROXY_XRAY_BIND_SHA256: "{{ item }}"
+      loop: [old, new]
+      register: native_bind_hashes
+      changed_when: false
+      when: compose_command | length > 0
+
+    - name: Check that native Compose hashes change only for the touched bind
+      vars:
+        hashes: "{{ native_bind_hashes.results | map(attribute='stdout_lines') | list }}"
+      ansible.builtin.assert:
+        that:
+          - (hashes[0] | select('match', '^xray ') | list) != (hashes[1] | select('match', '^xray ') | list)
+          - (hashes[0] | select('match', '^caddy ') | list) == (hashes[1] | select('match', '^caddy ') | list)
       when: compose_command | length > 0
 
     - name: Verify Compose rejects omitted required dependencies
@@ -442,3 +468,186 @@
         that:
           - docker_mode_again.stdout | trim | length == 0
           - not streamed_cmd.stat.exists
+
+    - name: Verify WARP proxy removal clears only the managed Anthropic proxy
+      block:
+        - name: Seed streamed providers fixture
+          ansible.builtin.copy:
+            dest: "{{ render_dir }}/streamed-providers.json"
+            mode: "0600"
+            content: |
+              {"providers":[{"id":"anthropic","proxy":"socks5h://warp:9091"},
+                {"id":"claude","proxy":"socks5h://custom.example.test:1080"},
+                {"id":"openai","proxy":"socks5h://warp:9091"}]}
+
+        - name: Run WARP proxy removal twice
+          ansible.builtin.command:
+            argv:
+              - python3
+              - -c
+              - "{{ lookup('file', playbook_dir ~ '/../roles/server/files/magpie-anthropic-proxy.py') }}"
+              - --docker
+              - socks5h://warp:9091
+              - --remove
+          environment: "{{ magpie_fixture_env }}"
+          loop: [first, second]
+          changed_when: false
+          register: magpie_warp_remove
+
+        - name: Assert selective idempotent removal
+          vars:
+            p: "{{ (lookup('file', render_dir ~ '/streamed-providers.json') | from_json).providers }}"
+          ansible.builtin.assert:
+            that:
+              - magpie_warp_remove.results[0].stdout_lines == ['updated']
+              - magpie_warp_remove.results[1].stdout_lines == []
+              - "'proxy' not in p[0] and p[1].proxy == 'socks5h://custom.example.test:1080' and p[2].proxy == 'socks5h://warp:9091'"
+
+    - name: Allocate isolated deployment directory
+      ansible.builtin.tempfile: {path: "{{ render_dir }}", state: directory}
+      register: deployment_root
+
+    - name: Exercise incremental server deployments against an isolated Docker fixture
+      vars:
+        proxy_config_dir: "{{ deployment_root.path }}/deployment"
+        proxy_compose_project_name: fixture-proxy
+        fixture_state: "{{ deployment_root.path }}/containers.json"
+      environment:
+        PATH: "{{ deployment_root.path }}:{{ lookup('env', 'PATH') }}"
+        FIXTURE_STATE: "{{ fixture_state }}"
+        DOCKER_HOST: "unix://{{ deployment_root.path }}/no-daemon.sock"
+      block:
+        - name: Install synthetic Docker CLI fixture
+          ansible.builtin.copy:
+            dest: "{{ deployment_root.path }}/docker"
+            mode: "0755"
+            content: |
+              #!/usr/bin/env python3
+              import json, os, sys
+              from pathlib import Path
+              sf = Path(os.environ["FIXTURE_STATE"])
+              st = json.loads(sf.read_text()) if sf.exists() else {}
+              a = sys.argv[3:] if sys.argv[1:2] == ["--host"] else sys.argv[1:]
+              if a[:1] == ["version"]: print(json.dumps({"Server": {"ApiVersion": "1.47"}}))
+              elif a[:2] == ["compose", "version"]: print(json.dumps({"version": "2.39.0"}))
+              elif a[:1] == ["compose"]:
+                  assert a[a.index("--project-name") + 1] == "fixture-proxy" and "down" not in a, a
+                  if "up" in a:
+                      assert "--force-recreate" not in a and "--remove-orphans" not in a, a
+                      if os.environ.get("FIXTURE_FAIL_UP") == "1": sys.exit("synthetic failure")
+                      for i, arg in enumerate(a):
+                          if arg == "--profile":
+                              svc = a[i + 1]; dig = os.environ.get(f"PROXY_{svc.upper()}_BIND_SHA256", "")
+                              old = st.get(svc, {"generation": 0})
+                              if old.get("bind_digest") != dig:
+                                  st[svc] = dict(id=svc, state="running", service=svc, bind_digest=dig, oneoff="False", generation=old["generation"] + 1)
+                  elif not any(x in a for x in ("pull", "ps", "images")): sys.exit(f"unexpected: {a}")
+              elif a[:2] == ["container", "ls"]:
+                  for c in st.values(): print(json.dumps(c))
+              elif a[:2] == ["container", "stop"]:
+                  for c in a[2:]: st[c]["state"] = "exited"
+              elif a[:2] == ["container", "rm"]:
+                  for c in a[2:]: assert st[c]["state"] == "exited"; del st[c]
+              else: sys.exit(f"unexpected: {a}")
+              if not sf.exists() or st != json.loads(sf.read_text()): sf.write_text(json.dumps(st))
+
+        - name: Apply three-profile deployment twice
+          ansible.builtin.include_role: {name: "{{ playbook_dir }}/../roles/server"}
+          vars: {proxy_services: [caddy, xray, warp]}
+          loop: [first, second]
+          loop_control: {loop_var: apply_attempt}
+
+        - name: Assert two applies keep unchanged containers and config
+          vars: {c: "{{ lookup('file', fixture_state) | from_json }}"}
+          ansible.builtin.assert:
+            that:
+              - c.keys() | list | sort == ['caddy', 'warp', 'xray']
+              - c.values() | map(attribute='generation') | unique | list == [1]
+              - not (proxy_static_sync.changed or proxy_caddy_config.changed or proxy_env_config.changed or proxy_xray_config.changed)
+
+        - name: Create data preservation and preview fixtures
+          ansible.builtin.file: {path: "{{ proxy_config_dir }}/{{ item }}", state: directory, mode: "0755"}
+          loop: [asspp/mnt, rss/extensions]
+
+        - name: Write fixture files
+          ansible.builtin.copy: {dest: "{{ item.dest }}", content: "{{ item.content }}", mode: "0644"}
+          loop:
+            - {dest: "{{ proxy_config_dir }}/caddy/site/obsolete.html", content: fixture-only}
+            - {dest: "{{ proxy_config_dir }}/asspp/mnt/data", content: fixture-only}
+            - {dest: "{{ proxy_config_dir }}/rss/extensions/data", content: fixture-only}
+            - dest: "{{ deployment_root.path }}/preview.yml"
+              content: |
+                - name: Preview server role
+                  hosts: localhost
+                  gather_facts: false
+                  roles: [{{ playbook_dir }}/../roles/server]
+
+        - name: Preview disabled profiles and rsync deletes without applying them
+          ansible.builtin.command:
+            argv:
+              - ansible-playbook
+              - -i
+              - "{{ playbook_dir }}/inventory.yml"
+              - --check
+              - --diff
+              - "{{ deployment_root.path }}/preview.yml"
+              - -e
+              - >-
+                {{ {'proxy_config_dir': proxy_config_dir, 'proxy_compose_project_name': proxy_compose_project_name,
+                    'proxy_services': ['caddy', 'xray'], 'xray_env': xray_env, 'proxy_env': proxy_env} | to_json }}
+          environment: {ANSIBLE_STDOUT_CALLBACK: default, ANSIBLE_CALLBACK_RESULT_FORMAT: json}
+          changed_when: false
+          register: deployment_preview
+
+        - name: Assert preview reports deletion and removal without secrets or mutation
+          ansible.builtin.assert:
+            that:
+              - deployment_preview.stdout is search('\*deleting +caddy/site/obsolete.html')
+              - deployment_preview.stdout is search('"remove"\s*:\s*\[\s*"warp"\s*\]')
+              - "'ci-stub' not in deployment_preview.stdout"
+              - (proxy_config_dir ~ '/caddy/site/obsolete.html') is file
+              - "'warp' in (lookup('file', fixture_state) | from_json)"
+
+        - name: Record changed Xray settings for retry test
+          ansible.builtin.set_fact:
+            fixture_xray_env: "{{ xray_env | combine({'REALITY_TARGET': 'retry.example.test'}) }}"
+
+        - name: Fail an apply after updating Xray bind config
+          vars: {proxy_services: [caddy, xray], xray_env: "{{ fixture_xray_env }}"}
+          block:
+            - name: Trigger synthetic Compose up failure
+              ansible.builtin.include_role: {name: "{{ playbook_dir }}/../roles/server", apply: {environment: {FIXTURE_FAIL_UP: "1"}}}
+          rescue:
+            - name: Assert rendered bind changed while container stayed at generation 1
+              vars: {c: "{{ lookup('file', fixture_state) | from_json }}"}
+              ansible.builtin.assert:
+                that:
+                  - "'synthetic failure' in ansible_failed_result.stderr | default('')"
+                  - "'retry.example.test' in lookup('file', proxy_config_dir ~ '/xray/config.json')"
+                  - c.xray.generation == 1 and 'warp' in c
+
+        - name: Retry with unchanged bind contents and disable WARP
+          ansible.builtin.include_role: {name: "{{ playbook_dir }}/../roles/server"}
+          vars: {proxy_services: [caddy, xray], xray_env: "{{ fixture_xray_env }}"}
+
+        - name: Assert only Xray recreated and WARP was removed
+          vars: {c: "{{ lookup('file', fixture_state) | from_json }}"}
+          ansible.builtin.assert:
+            that:
+              - c.keys() | list | sort == ['caddy', 'xray']
+              - c.caddy.generation == 1 and c.xray.generation == 2 and not proxy_xray_config.changed
+
+        - name: Deploy an empty selection
+          ansible.builtin.include_role: {name: "{{ playbook_dir }}/../roles/server"}
+          vars: {proxy_services: []}
+
+        - name: Assert empty selection cleared containers and preserved data
+          ansible.builtin.assert:
+            that:
+              - lookup('file', fixture_state) | from_json == {}
+              - not (proxy_config_dir ~ '/caddy/site/obsolete.html') is exists
+              - lookup('file', proxy_config_dir ~ '/asspp/mnt/data') == 'fixture-only'
+              - lookup('file', proxy_config_dir ~ '/rss/extensions/data') == 'fixture-only'
+      always:
+        - name: Clean up isolated deployment directory
+          ansible.builtin.file: {path: "{{ deployment_root.path }}", state: absent}
