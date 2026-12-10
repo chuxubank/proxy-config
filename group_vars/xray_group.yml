@@ -1,13 +1,13 @@
 xray_env:
-  ADDRESS: "{{ lookup('community.general.passwordstore', proxy_pass_path, subkey='ip') }}"
-  DOMAIN: "{{ lookup('community.general.passwordstore', proxy_pass_path, subkey='domain') }}"
-  ALIAS: "{{ lookup('community.general.passwordstore', proxy_pass_path, subkey='alias') }}"
+  ADDRESS: "{{ lookup('client_passwordstore', proxy_pass_path, subkey='ip') }}"
+  DOMAIN: "{{ lookup('client_passwordstore', proxy_pass_path, subkey='domain') }}"
+  ALIAS: "{{ lookup('client_passwordstore', proxy_pass_path, subkey='alias') }}"
   API_PORT: 10085
-  CLIENT_ID: "{{ lookup('community.general.passwordstore', xray_client_pass_path) }}"
-  REALITY_PORT: "{{ lookup('community.general.passwordstore', xray_reality_pass_path, subkey='port') }}"
-  REALITY_TARGET: "{{ lookup('community.general.passwordstore', xray_reality_pass_path, subkey='target') }}"
-  REALITY_PRIVATE_KEY: "{{ lookup('community.general.passwordstore', xray_reality_pass_path, subkey='privateKey') }}"
-  REALITY_PUBLIC_KEY: "{{ lookup('community.general.passwordstore', xray_reality_pass_path, subkey='publicKey') }}"
-  REALITY_SHORT_ID: "{{ lookup('community.general.passwordstore', xray_reality_pass_path, subkey='shortId') }}"
+  CLIENT_ID: "{{ lookup('client_passwordstore', xray_client_pass_path) }}"
+  REALITY_PORT: "{{ lookup('client_passwordstore', xray_reality_pass_path, subkey='port') }}"
+  REALITY_TARGET: "{{ lookup('client_passwordstore', xray_reality_pass_path, subkey='target') }}"
+  REALITY_PRIVATE_KEY: "{{ lookup('client_passwordstore', xray_reality_pass_path, subkey='privateKey') }}"
+  REALITY_PUBLIC_KEY: "{{ lookup('client_passwordstore', xray_reality_pass_path, subkey='publicKey') }}"
+  REALITY_SHORT_ID: "{{ lookup('client_passwordstore', xray_reality_pass_path, subkey='shortId') }}"
   XHTTP_PORT: 2022
-  XHTTP_PATH: "{{ lookup('community.general.passwordstore', xray_xhttp_pass_path) }}"
+  XHTTP_PATH: "{{ lookup('client_passwordstore', xray_xhttp_pass_path) }}"

@@ -70,13 +70,13 @@
             | map('join', ':')
             | list
           }}
+      no_log: true
 
     - name: Require a resolved relay address
       ansible.builtin.assert:
         that:
           - sing_box_tailscale_relay_static_endpoints | length > 0
-        fail_msg: >-
-          {{ sing_box_asus_pass_path }} ddns did not resolve to an IPv4 address.
+        fail_msg: The sing-box OpenWrt relay DDNS hostname did not resolve to an IPv4 address.
 
 - name: Setup sing-box config
   ansible.builtin.template:
@@ -84,6 +84,8 @@
     dest: "{{ sing_box_config_file }}"
     mode: "0600"
     validate: "{{ sing_box_binary }} check -c %s"
+  diff: false
+  no_log: true
   notify:
     - Force sing-box log rotation
     - Restart sing-box service
@@ -93,6 +95,7 @@
   ansible.builtin.file:
     path: "{{ sing_box_config_dir }}/config.json"
     state: absent
+  diff: false
   when: sing_box_on_openwrt
   notify:
     - Restart sing-box service

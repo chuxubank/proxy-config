@@ -2,10 +2,10 @@
 
 * Xray client
 
-The Xray client is an optional local SOCKS5 and share-link client. Workstation
-traffic normally uses sing-box. This client listens on =127.0.0.1:10800= and
-prints VLESS share links when it is enabled. Set =xray_service_enabled= to
-=false= to stop it without removing the package or rendered files.
+The Xray client is an optional local SOCKS5 client. Workstation traffic normally
+uses sing-box. The Xray client listens on =127.0.0.1:10800=. Set
+=xray_service_enabled= to =false= to stop it and retain the package and rendered
+files.
 
 The Xray client configuration is rendered to:
 
@@ -23,10 +23,24 @@ Logs are stored under =~/Library/Logs/xray/= on macOS. =xray_log_level=
 defaults to =warning= and =xray_dns_log= defaults to =false=, so routine runs
 do not record per-connection or DNS debug logs.
 
+** Share Xray links
+
+With =qrencode= installed locally and =xray_service_enabled= set to =true=,
+run the share operation from a trusted terminal outside check mode.
+
+#+begin_src sh :results output silent
+  make local TAGS=xray_share
+#+end_src
+
+This command prints the VLESS links and a QR code containing the same links.
+Both contain credentials. The operation reads the current Xray inventory
+settings and does not need an installed or running Xray client.
+
 * sing-box
 
 Workstation and OpenWrt use a configuration directory. The rendered profile is
-=50-config.json=.
+=50-config.json=. Ansible suppresses diffs and validation output for profiles
+and exports that contain credentials.
 
 #+begin_src sh :results output silent
   sing-box check -C $HOME/.config/sing-box

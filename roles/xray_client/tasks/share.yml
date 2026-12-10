@@ -1,0 +1,30 @@
+---
+- name: Share Xray client credentials
+  tags: [never, xray_share]
+  when:
+    - "'xray_share' in ansible_run_tags"
+    - not ansible_check_mode
+    - xray_service_enabled
+    - not xray_on_openwrt
+  block:
+    - name: Render Xray share links
+      ansible.builtin.set_fact:
+        xray_share_text: "{{ lookup('ansible.builtin.template', 'share.txt.j2') | trim }}"
+      no_log: true
+
+    - name: Encode Xray share QR code
+      ansible.builtin.command:
+        argv: [qrencode, -t, UTF8]
+        stdin: "{{ xray_share_text }}"
+        stdin_add_newline: false
+      register: xray_share_qr
+      changed_when: false
+      no_log: true
+
+    - name: Display Xray share links and QR code
+      ansible.builtin.debug:
+        msg: ["{{ xray_share_text }}", "{{ xray_share_qr.stdout }}"]
+  rescue:
+    - name: Report Xray share preparation failure
+      ansible.builtin.fail:
+        msg: Check the Xray share settings and ensure qrencode is installed and working.

@@ -9,6 +9,9 @@
   ansible.builtin.import_tasks: configure.yml
   when: xray_service_enabled
 
+- name: Load Xray share tasks
+  ansible.builtin.import_tasks: share.yml
+
 - name: Stop disabled client without installing or rendering secrets
   ansible.builtin.include_tasks:
     file: "{{ role_path }}/../common/tasks/stop_service.yml"

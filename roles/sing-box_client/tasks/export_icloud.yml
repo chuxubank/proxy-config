@@ -23,6 +23,8 @@
     dest: "{{ item.item }}/{{ sing_box_icloud_profile_file }}"
     mode: "0600"
     validate: "{{ sing_box_binary }} check -c %s"
+  diff: false
+  no_log: true
   vars:
     sing_box_icloud_profile: true
   loop: "{{ sing_box_icloud_container_stat.results }}"

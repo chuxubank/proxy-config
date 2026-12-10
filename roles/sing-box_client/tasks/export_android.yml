@@ -11,6 +11,8 @@
     dest: "{{ sing_box_android_profile_dir }}/{{ sing_box_android_profile_file }}"
     mode: "0600"
     validate: "{{ sing_box_binary }} check -c %s"
+  diff: false
+  no_log: true
   vars:
     sing_box_android_profile: true
   register: sing_box_android_profile_export

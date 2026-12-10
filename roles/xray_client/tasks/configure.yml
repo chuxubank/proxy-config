@@ -44,33 +44,11 @@
     dest: "{{ xray_config_file }}"
     mode: "0600"
     validate: "{{ xray_binary }} run -test -c %s"
+  diff: false
+  no_log: true
   notify:
     - Force xray log rotation
     - Restart xray service
-
-- name: Show xray share details
-  when: not xray_on_openwrt
-  block:
-    - name: Render share text
-      ansible.builtin.set_fact:
-        xray_share_text: "{{ lookup('template', 'share.txt.j2') | trim }}"
-
-    - name: Display share links
-      ansible.builtin.debug:
-        msg: "{{ xray_share_text }}"
-      when: xray_share_text != ""
-
-    - name: Print share QR code
-      ansible.builtin.command:
-        cmd: qrencode -t UTF8 "{{ xray_share_text }}"
-      register: qrencode_output
-      changed_when: false
-      when: xray_share_text != ""
-
-    - name: Show QR code
-      ansible.builtin.debug:
-        msg: "{{ qrencode_output.stdout }}"
-      when: qrencode_output.stdout is defined
 
 - name: Configure xray service on OpenWrt
   ansible.builtin.include_role:

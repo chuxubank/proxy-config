@@ -9,3 +9,6 @@
 
 # Grafana dashboards fetched from grafana.com at deploy time (see roles/server)
 /roles/server/files/grafana/dashboards/*.json
+
+# Python bytecode
+__pycache__/

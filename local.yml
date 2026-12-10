@@ -4,3 +4,9 @@
   connection: local
   roles:
     - sing-box_client
+  tasks:
+    - name: Share Xray client links
+      ansible.builtin.include_role:
+        name: xray_client
+        tasks_from: share
+      tags: [never, xray_share]
