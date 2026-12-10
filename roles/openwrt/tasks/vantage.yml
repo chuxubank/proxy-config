@@ -1,30 +1,47 @@
 ---
-- name: Trust the Vantage apk repository
-  community.openwrt.apk_feed:
-    url: "{{ openwrt_vantage_repository }}"
-    key_url: "{{ openwrt_vantage_key_url }}"
-    key_name: "{{ openwrt_vantage_key_name }}"
-    update_cache: true
+- name: Try to provision the optional Vantage LuCI theme
+  when: openwrt_vantage_enabled | bool
+  block:
+    - name: Trust the signed Vantage APK repository
+      community.openwrt.apk_feed:
+        url: "{{ openwrt_vantage_repository }}"
+        key_url: "{{ openwrt_vantage_key_url }}"
+        key_name: "{{ openwrt_vantage_key_name }}"
+        update_cache: false
 
-- name: Install Vantage LuCI packages
-  community.openwrt.apk:
-    name: "{{ openwrt_vantage_packages }}"
-    state: present
-    update_cache: true
+    - name: Preserve the Vantage APK key across sysupgrade
+      ansible.builtin.blockinfile:
+        path: /etc/sysupgrade.conf
+        create: true
+        mode: "0644"
+        marker: "# {mark} ANSIBLE MANAGED vantage keep files"
+        block: |
+          /etc/apk/keys/{{ openwrt_vantage_key_name }}
+          /etc/apk/repositories.d/customfeeds.list
 
-- name: Select the Vantage LuCI theme
-  community.openwrt.uci:
-    command: set
-    key: luci.main.mediaurlbase
-    value: /luci-static/vantage
-    autocommit: true
+    - name: Update the distribution and Vantage APK indexes
+      community.general.apk:
+        repository: "{{ openwrt_apk_repositories + [openwrt_vantage_repository] }}"
+        update_cache: true
+      changed_when: false
+      when: not ansible_check_mode
 
-- name: Preserve the Vantage apk key across sysupgrade
-  ansible.builtin.blockinfile:
-    path: /etc/sysupgrade.conf
-    create: true
-    mode: "0644"
-    marker: "# {mark} ANSIBLE MANAGED vantage keep files"
-    block: |
-      /etc/apk/keys/{{ openwrt_vantage_key_name }}
-      /etc/apk/repositories.d/customfeeds.list
+    - name: Install Vantage LuCI packages
+      community.general.apk:
+        name: "{{ openwrt_vantage_packages }}"
+        repository: "{{ openwrt_apk_repositories + [openwrt_vantage_repository] }}"
+        state: present
+
+    - name: Select the Vantage LuCI theme
+      community.openwrt.uci:
+        command: set
+        key: luci.main.mediaurlbase
+        value: /luci-static/vantage
+        autocommit: true
+
+  rescue:
+    - name: Report that the optional Vantage theme could not be provisioned
+      ansible.builtin.debug:
+        msg: >-
+          Vantage setup failed in '{{ ansible_failed_task.name }}'; leaving proxy provisioning in place.
+          {{ ansible_failed_result.msg | default('') }} {{ ansible_failed_result.stderr | default('') }}

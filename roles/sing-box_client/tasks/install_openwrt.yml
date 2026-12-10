@@ -1,5 +1,12 @@
 ---
+- name: Read the distribution APK repositories for sing-box
+  ansible.builtin.include_role:
+    name: openwrt
+    tasks_from: apk_repositories
+  when: openwrt_apk_repositories is not defined
+
 - name: Install sing-box packages with apk
   community.general.apk:
     name: "{{ sing_box_openwrt_packages }}"
+    repository: "{{ openwrt_apk_repositories }}"
     state: latest

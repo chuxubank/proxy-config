@@ -1,74 +1,47 @@
 ---
-- name: Check whether Python is available on OpenWrt
-  ansible.builtin.raw: python3 -c 'import json, zipfile'
-  register: openwrt_python_check
-  changed_when: false
-  failed_when: false
-  check_mode: false
-
-- name: Bootstrap Python on OpenWrt
-  ansible.builtin.raw: apk update && apk add python3
-  when:
-    - openwrt_python_check.rc != 0
-    - not ansible_check_mode
-  changed_when: true
-
-- name: Verify Python is available on OpenWrt
-  ansible.builtin.raw: python3 -c 'import json, zipfile'
-  register: openwrt_python_verify
-  changed_when: false
-  failed_when: false
-  check_mode: false
-
-- name: Require Python before managing OpenWrt
-  ansible.builtin.assert:
-    that: openwrt_python_verify.rc == 0
-    fail_msg: >-
-      The OpenWrt Python runtime is incomplete. Run make openwrt once without
-      --check so the openwrt role can bootstrap it.
+- name: Ensure OpenWrt has Python
+  ansible.builtin.import_tasks: bootstrap_python.yml
+  tags: [service]
 
 - name: Gather OpenWrt facts
   ansible.builtin.setup:
+  tags: [service]
 
-- name: Check for OpenWrt apk feeds
-  ansible.builtin.stat:
-    path: /etc/apk/repositories.d/distfeeds.list
-  register: openwrt_apk_feeds
-
-- name: Require OpenWrt apk feeds
-  ansible.builtin.assert:
-    that: openwrt_apk_feeds.stat.exists
-    fail_msg: OpenWrt apk feeds were not found; OpenWrt 25.12 or newer is required.
-
-- name: Configure OpenWrt package mirror
-  ansible.builtin.replace:
-    path: /etc/apk/repositories.d/distfeeds.list
-    regexp: https?://[^/\s]+(?:/openwrt)?(?=/(?:releases|snapshots)/)
-    replace: >-
-      {{
-        (
-          openwrt_package_mirror
-          if ansible_facts['distribution_version'] | lower != 'snapshot'
-          or openwrt_mirror_snapshots | bool
-          else openwrt_official_package_source
-        )
-        | regex_replace('/$', '')
-      }}
-    backup: true
-
-- name: Update OpenWrt package index
-  community.general.apk:
-    update_cache: true
-  changed_when: false
+- name: Read the OpenWrt distribution repositories
+  ansible.builtin.import_tasks: apk_repositories.yml
 
 - name: Configure OpenWrt as a same-LAN side gateway
   ansible.builtin.include_tasks: side_router.yml
   when: openwrt_side_router | bool
 
-- name: Sysupgrade OpenWrt
-  ansible.builtin.include_tasks: sysupgrade.yml
-  when: openwrt_sysupgrade | bool
+- name: Register managed OpenWrt files and Tailscale state for sysupgrade
+  ansible.builtin.blockinfile:
+    path: /etc/sysupgrade.conf
+    create: true
+    mode: "0644"
+    marker: "# {mark} ANSIBLE MANAGED side-router keep files"
+    block: |
+      /etc/config/sing-box
+      /etc/config/xray
+      /etc/init.d/sing-box
+      /etc/sing-box/
+      /etc/xray/
+      /etc/sysctl.d/12-side-router.conf
+      /etc/nftables.d/10-side-router-masq.nft
+      /usr/share/sing-box/tailscale/
+      /etc/config/tailscale
+      /etc/tailscale/
 
-- name: Install the Vantage LuCI theme
-  ansible.builtin.include_tasks: vantage.yml
-  when: openwrt_vantage_enabled | bool
+- name: Sysupgrade OpenWrt to {{ openwrt_version }}
+  ansible.builtin.include_tasks: sysupgrade.yml
+  when:
+    - openwrt_sysupgrade | bool
+    - ansible_facts['distribution_version'] is version(openwrt_version, '<')
+    - not ansible_check_mode
+
+- name: Update OpenWrt package index
+  community.general.apk:
+    repository: "{{ openwrt_apk_repositories }}"
+    update_cache: true
+  changed_when: false
+  when: not ansible_check_mode

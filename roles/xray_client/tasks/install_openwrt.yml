@@ -1,5 +1,12 @@
 ---
+- name: Read the distribution APK repositories for xray
+  ansible.builtin.include_role:
+    name: openwrt
+    tasks_from: apk_repositories
+  when: openwrt_apk_repositories is not defined
+
 - name: Install xray packages with apk
   community.general.apk:
     name: "{{ xray_openwrt_packages }}"
+    repository: "{{ openwrt_apk_repositories }}"
     state: present

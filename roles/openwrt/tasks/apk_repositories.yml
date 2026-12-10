@@ -1,0 +1,39 @@
+---
+- name: Read the installed OpenWrt release and distribution feeds
+  ansible.builtin.raw: |
+    set -e
+    . /etc/os-release
+    test "$ID" = openwrt
+    printf '%s\n' "${VERSION_ID:?}"
+    cat /etc/apk/repositories.d/distfeeds.list
+  register: openwrt_apk_feed_source
+  changed_when: false
+  check_mode: false
+
+- name: Validate and rewrite OpenWrt distribution APK URLs
+  vars:
+    openwrt_apk_feed_release: "{{ openwrt_apk_feed_source.stdout_lines | first | trim }}"
+    openwrt_apk_feeds: "{{ openwrt_apk_feed_source.stdout_lines[1:] | map('trim') | reject('match', '^(#|$)') | list }}"
+    openwrt_apk_pattern: >-
+      ^https?://[^\s]+/{% if openwrt_apk_feed_release | lower == 'snapshot' %}snapshots/{% else %}releases/{{
+      openwrt_apk_feed_release | regex_escape }}/{% endif %}(targets|packages)/[^\s]+\.adb$
+  ansible.builtin.assert:
+    that:
+      - openwrt_apk_expected_release is not defined or openwrt_apk_feed_release == openwrt_apk_expected_release
+      - openwrt_apk_feeds | length > 0
+      - openwrt_apk_feeds | reject('match', openwrt_apk_pattern) | length == 0
+    fail_msg: >-
+      OpenWrt release/feed mismatch ({{ openwrt_apk_feed_release }} vs
+      {{ openwrt_apk_expected_release | default(openwrt_apk_feed_release) }}).
+
+- name: Scope OpenWrt APK to the distribution feeds and configured mirror
+  vars:
+    openwrt_apk_feed_release: "{{ openwrt_apk_feed_source.stdout_lines | first | trim }}"
+    openwrt_apk_mirror: >-
+      {{ openwrt_package_mirror if openwrt_apk_feed_release | lower != 'snapshot' or openwrt_mirror_snapshots | bool
+         else openwrt_official_package_source }}
+  ansible.builtin.set_fact:
+    openwrt_apk_repositories: >-
+      {{ openwrt_apk_feed_source.stdout_lines[1:] | map('trim') | reject('match', '^(#|$)')
+         | map('regex_replace', '^https?://[^\s]+?(?=/(?:releases|snapshots)/)', openwrt_apk_mirror | regex_replace('/$', ''))
+         | list }}

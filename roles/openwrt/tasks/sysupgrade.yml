@@ -1,54 +1,62 @@
 ---
-- name: Skip OpenWrt sysupgrade when already current
-  ansible.builtin.debug:
-    msg: >-
-      OpenWrt {{ ansible_facts['distribution_version'] }} is already
-      {{ openwrt_version }}; sysupgrade is not needed.
-  when: ansible_facts['distribution_version'] is version(openwrt_version, '>=')
+- name: Download and verify OpenWrt sysupgrade image
+  ansible.builtin.get_url:
+    url: "{{ openwrt_sysupgrade_image_url }}"
+    dest: "{{ openwrt_sysupgrade_image_path }}"
+    mode: "0644"
+    checksum: "sha256:{{ openwrt_sysupgrade_checksum_url }}"
 
-- name: Flash OpenWrt {{ openwrt_version }}
-  when:
-    - ansible_facts['distribution_version'] is version(openwrt_version, '<')
-    - not ansible_check_mode
-  block:
-    - name: Download OpenWrt sysupgrade image
-      ansible.builtin.get_url:
-        url: "{{ openwrt_sysupgrade_image_url }}"
-        dest: "{{ openwrt_sysupgrade_image_path }}"
-        mode: "0644"
-        checksum: "sha256:{{ openwrt_sysupgrade_checksum_url }}"
+- name: Verify OpenWrt sysupgrade image
+  ansible.builtin.command:
+    argv: [sysupgrade, -T, "{{ openwrt_sysupgrade_image_path }}"]
+  changed_when: false
 
-    - name: Verify OpenWrt sysupgrade image
-      ansible.builtin.command:
-        argv:
-          - sysupgrade
-          - -T
-          - "{{ openwrt_sysupgrade_image_path }}"
-      changed_when: false
+- name: Stage the OpenWrt sysupgrade configuration backup
+  ansible.builtin.tempfile:
+    state: directory
+    path: /tmp
+    prefix: openwrt-sysupgrade.
+  register: openwrt_sysupgrade_backup
 
-    - name: Flash OpenWrt sysupgrade image
-      ansible.builtin.command:
-        argv:
-          - sysupgrade
-          - -c
-          - -k
-          - -v
-          - "{{ openwrt_sysupgrade_image_path }}"
-      async: 1
-      poll: 0
-      failed_when: false
-      ignore_unreachable: true
+- name: Prepare the OpenWrt sysupgrade configuration backup
+  ansible.builtin.script:
+    cmd: prepare-sysupgrade-backup.py {{ openwrt_sysupgrade_backup.path | quote }}
+    executable: /usr/bin/python3
+  changed_when: true
 
-    - name: Wait for OpenWrt to reboot after sysupgrade
-      ansible.builtin.wait_for_connection:
-        delay: 45
-        timeout: 360
+# Invokes sysupgrade once, then polls the kernel boot ID over SSH.
+- name: Flash OpenWrt once and wait for a new kernel boot ID
+  ansible.builtin.reboot:
+    reboot_command: >-
+      /sbin/sysupgrade -v -f {{ (openwrt_sysupgrade_backup.path ~ '/config.tar.gz') | quote }}
+      {{ openwrt_sysupgrade_image_path | quote }}
+    connect_timeout: 5
+    reboot_timeout: 360
 
-    - name: Bootstrap Python after OpenWrt sysupgrade
-      ansible.builtin.raw: apk update && apk add python3
-      register: openwrt_sysupgrade_python
-      changed_when: true
-      failed_when: openwrt_sysupgrade_python.rc != 0
+- name: Confirm the booted OpenWrt release and its distribution feeds
+  ansible.builtin.import_tasks: apk_repositories.yml
+  vars:
+    openwrt_apk_expected_release: "{{ openwrt_version }}"
 
-    - name: Gather OpenWrt facts after sysupgrade
-      ansible.builtin.setup:
+- name: Restore Python after OpenWrt sysupgrade
+  ansible.builtin.import_tasks: bootstrap_python.yml
+  vars:
+    openwrt_apk_expected_release: "{{ openwrt_version }}"
+
+- name: Wait for Python-backed Ansible commands after sysupgrade
+  ansible.builtin.wait_for_connection:
+    timeout: 60
+
+- name: Gather and verify OpenWrt facts after sysupgrade
+  ansible.builtin.setup:
+
+- name: Confirm the OpenWrt distribution facts after sysupgrade
+  ansible.builtin.assert:
+    that:
+      - ansible_facts['distribution'] == 'OpenWrt'
+      - ansible_facts['distribution_version'] == openwrt_version
+
+- name: Remove the staged sysupgrade backup if it survived reboot
+  ansible.builtin.file:
+    path: "{{ openwrt_sysupgrade_backup.path }}"
+    state: absent
