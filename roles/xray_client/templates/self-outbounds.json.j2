@@ -1,0 +1,65 @@
+    {
+      "protocol": "vless",
+      "settings": {
+        "vnext": [
+          {
+            "address": "{{ xray_env.DOMAIN }}",
+            "port": 443,
+            "users": [
+              {
+                "id": "{{ xray_env.CLIENT_ID }}",
+                "encryption": "none"
+              }
+            ]
+          }
+        ]
+      },
+      "streamSettings": {
+        "network": "xhttp",
+        "security": "tls",
+{% if xray_on_openwrt %}
+{# sing-box auto_redirect_output_mark (0x2024) bypasses the TUN. #}
+        "sockopt": { "mark": 8228 },
+{% endif %}
+        "xhttpSettings": {
+          "path": "{{ xray_env.XHTTP_PATH }}"
+        }
+      },
+      "tag": "Proxy-self-xhttp"
+    },
+    {
+      "protocol": "vless",
+      "settings": {
+        "vnext": [
+          {
+            "address": "{{ xray_env.ADDRESS }}",
+            "port": {{ xray_env.REALITY_PORT | int }},
+            "users": [
+              {
+                "id": "{{ xray_env.CLIENT_ID }}",
+                "encryption": "none",
+                "flow": "xtls-rprx-vision"
+              }
+            ]
+          }
+        ]
+      },
+      "streamSettings": {
+        "network": "tcp",
+        "security": "reality",
+        "realitySettings": {
+          "fingerprint": "chrome",
+          "serverName": "{{ xray_env.REALITY_TARGET }}",
+          "publicKey": "{{ xray_env.REALITY_PUBLIC_KEY }}",
+          "spiderX": "",
+          "shortId": "{{ xray_env.REALITY_SHORT_ID }}"
+        },
+        "sockopt": {
+{% if xray_on_openwrt %}
+          "mark": 8228,
+{% endif %}
+          "domainStrategy": "UseIP"
+        }
+      },
+      "tag": "Proxy-self-reality"
+    }

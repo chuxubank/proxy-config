@@ -23,6 +23,7 @@
     xray_env:
       ADDRESS: 203.0.113.10
       DOMAIN: example.test
+      XHTTP_PATH: /xhttp-test
       CLIENT_ID: 00000000-0000-4000-8000-000000000000
       REALITY_TARGET: www.cloudflare.com
       REALITY_PUBLIC_KEY: 0123456789abcdef0123456789abcdef0123456789a
@@ -406,6 +407,27 @@
           - sing_box_ci_workstation.endpoints[0].detour is not defined
           - sing_box_ci_workstation.route.rules[0].action == 'sniff'
         quiet: true
+
+    - name: Check that the OpenWrt SOCKS ports select the intended Xray transports
+      vars:
+        xray_on_openwrt: true
+        xray_log_level: warning
+        xray_profile: >-
+          {{ lookup('template', playbook_dir ~ '/../roles/xray_client/templates/openwrt.json.j2') | from_json }}
+        socks: "{{ sing_box_ci_openwrt.outbounds | selectattr('tag', 'equalto', item.socks) | first }}"
+        inbound: "{{ xray_profile.inbounds | selectattr('port', 'equalto', socks.server_port) | first }}"
+        rule: "{{ xray_profile.routing.rules | selectattr('inboundTag', 'equalto', [inbound.tag]) | first }}"
+        outbound: "{{ xray_profile.outbounds | selectattr('tag', 'equalto', rule.outboundTag) | first }}"
+      ansible.builtin.assert:
+        that:
+          - socks.type == 'socks' and inbound.protocol == 'socks'
+          - socks.server == '127.0.0.1' and inbound.listen == socks.server and inbound.settings.udp
+          - outbound.streamSettings.network == item.network and outbound.streamSettings.security == item.security
+          - outbound.streamSettings.sockopt.mark == 8228
+        quiet: true
+      loop:
+        - { socks: proxy-self, network: tcp, security: reality }
+        - { socks: proxy-self-xhttp, network: xhttp, security: tls }
 
     - name: Assert OpenWrt relay defaults and the rendered peer relay endpoint
       vars:

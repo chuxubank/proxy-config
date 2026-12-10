@@ -112,64 +112,7 @@
     }
   ],
   "outbounds": [
-    {
-      "protocol": "vless",
-      "settings": {
-        "vnext": [
-          {
-            "address": "{{ xray_env.DOMAIN }}",
-            "port": 443,
-            "users": [
-              {
-                "id": "{{ xray_env.CLIENT_ID }}",
-                "encryption": "none"
-              }
-            ]
-          }
-        ]
-      },
-      "streamSettings": {
-        "network": "xhttp",
-        "security": "tls",
-        "xhttpSettings": {
-          "path": "{{ xray_env.XHTTP_PATH }}"
-        }
-      },
-      "tag": "Proxy-self-xhttp"
-    },
-    {
-      "protocol": "vless",
-      "settings": {
-        "vnext": [
-          {
-            "address": "{{ xray_env.ADDRESS }}",
-            "port": {{ xray_env.REALITY_PORT | int }},
-            "users": [
-              {
-                "id": "{{ xray_env.CLIENT_ID }}",
-                "encryption": "none",
-                "flow": "xtls-rprx-vision"
-              }
-            ]
-          }
-        ]
-      },
-      "streamSettings": {
-        "network": "tcp",
-        "security": "reality",
-        "realitySettings": {
-          "fingerprint": "chrome",
-          "serverName": "{{ xray_env.REALITY_TARGET }}",
-          "publicKey": "{{ xray_env.REALITY_PUBLIC_KEY }}",
-          "spiderX": "",
-          "shortId": "{{ xray_env.REALITY_SHORT_ID }}"
-        },
-        "sockopt": {
-          "domainStrategy": "UseIP"
-        }
-      },
-      "tag": "Proxy-self-reality"
-    },
+{% include "self-outbounds.json.j2" %},
     {
       "domainStrategy": "UseIP",
       "protocol": "freedom",

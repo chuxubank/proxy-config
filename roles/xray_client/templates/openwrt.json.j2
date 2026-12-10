@@ -1,0 +1,28 @@
+{
+  "log": { "loglevel": {{ xray_log_level | to_json }} },
+  "routing": {
+    "rules": [
+      { "inboundTag": ["reality-in"], "outboundTag": "Proxy-self-reality" },
+      { "inboundTag": ["xhttp-in"], "outboundTag": "Proxy-self-xhttp" }
+    ]
+  },
+  "inbounds": [
+    {
+      "tag": "reality-in",
+      "listen": "127.0.0.1",
+      "port": 10800,
+      "protocol": "socks",
+      "settings": { "udp": true }
+    },
+    {
+      "tag": "xhttp-in",
+      "listen": "127.0.0.1",
+      "port": 10801,
+      "protocol": "socks",
+      "settings": { "udp": true }
+    }
+  ],
+  "outbounds": [
+{% include "self-outbounds.json.j2" %}
+  ]
+}

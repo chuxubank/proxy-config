@@ -40,7 +40,7 @@
 
 - name: Setup xray config
   ansible.builtin.template:
-    src: config.json.j2
+    src: "{{ xray_on_openwrt | ternary('openwrt.json.j2', 'config.json.j2') }}"
     dest: "{{ xray_config_file }}"
     mode: "0600"
     validate: "{{ xray_binary }} run -test -c %s"

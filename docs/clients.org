@@ -56,10 +56,12 @@ is a 1.14 field, so this endpoint does not set it, and it does not set
 =advertise_exit_node=, =accept_routes=, or =exit_node_allow_lan_access=. It is
 not an exit node. Routes for =100.64.0.0/10= and =ts.net= stay absent; the
 relay listens on the host UDP port and does not depend on those routes.
-The endpoint dials coordination itself, so route rules do not apply. On
-OpenWrt its =detour= is =proxy-self=. A direct control connection stays open
-without finishing login, while the working macOS client reaches the same
-addresses through =proxy-self=.
+The endpoint dials coordination through =proxy-self=. On OpenWrt this is
+a loopback SOCKS5 connection to Xray on port 10800, mapped to VLESS over
+REALITY/Vision. The =proxy-self-xhttp= choice uses port 10801 and VLESS over
+XHTTP/TLS. Xray selects the transport by inbound tag. sing-box owns DNS,
+TUN routing, and the peer relay. Both Xray transports use the sing-box
+auto-redirect output mark (0x2024) to bypass TUN interception.
 
 =sing_box_tailscale_relay_server_port= defaults to =40000=. It is a role
 default, so host or group vars can override it. =auth_key= still comes from

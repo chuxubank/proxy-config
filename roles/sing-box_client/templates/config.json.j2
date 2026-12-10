@@ -298,6 +298,20 @@
         "path": {{ sing_box_invalley_ws_path | to_json }}
       }
     },
+{% if sing_box_on_openwrt %}
+    {
+      "type": "socks",
+      "tag": "proxy-self-xhttp",
+      "server": "127.0.0.1",
+      "server_port": 10801
+    },
+    {
+      "type": "socks",
+      "tag": "proxy-self",
+      "server": "127.0.0.1",
+      "server_port": 10800
+    },
+{% else %}
     {
       "type": "vless",
       "tag": "proxy-self",
@@ -318,6 +332,7 @@
       },
       "server_port": {{ xray_env.REALITY_PORT | int }}
     },
+{% endif %}
     {
       "type": "selector",
       "tag": "select",
@@ -326,6 +341,9 @@
         "proxy-iv",
         {% endif %}
         "proxy-iv-remote",
+{% if sing_box_on_openwrt %}
+        "proxy-self-xhttp",
+{% endif %}
         "proxy-self"
       ],
       "default": "proxy-self",
@@ -339,6 +357,9 @@
         "proxy-iv",
         {% endif %}
         "proxy-iv-remote",
+{% if sing_box_on_openwrt %}
+        "proxy-self-xhttp",
+{% endif %}
         "proxy-self"
       ],
       "url": "https://connectivitycheck.gstatic.com/generate_204",
