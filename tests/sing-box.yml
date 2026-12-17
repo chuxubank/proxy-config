@@ -243,6 +243,7 @@
       ansible.builtin.assert:
         that:
           - "'b2clogin.com' in direct_domains"
+          - "'chuxubank.top' in direct_domains"
           - "'roborock.com' in direct_domains"
           - "'rockrobo.com' in direct_domains"
         quiet: true
