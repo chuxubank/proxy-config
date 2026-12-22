@@ -1,9 +1,10 @@
 {% set mobile = sing_box_icloud_profile or sing_box_android_profile %}
 {% set portable = mobile or sing_box_windows_profile %}
+{% set default_log_level = 'info' if (sing_box_on_openwrt or mobile) else 'debug' %}
 {
   "$schema": "https://sing-box.sagernet.org/schema.json",
   "log": {
-    "level": "{{ sing_box_log_level | default('info') }}",
+    "level": "{{ sing_box_log_level | default('', true) or default_log_level }}",
 {% if not sing_box_on_openwrt and not portable %}
     "output": "{{ sing_box_log_dir }}/sing-box.log",
 {% endif %}

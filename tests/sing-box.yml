@@ -300,12 +300,11 @@
           - sing_box_ci_workstation.services | length > 0
         quiet: true
 
-    - name: Assert default log level and only referenced rule sets
+    - name: Assert only referenced rule sets
       vars:
         rule_set_tags: "{{ item.route.rule_set | map(attribute='tag') | list }}"
       ansible.builtin.assert:
         that:
-          - item.log.level == 'info'
           - "'geosite-category-ads-all' not in rule_set_tags"
           - "'geosite-geolocation-!cn' not in rule_set_tags"
           - "'geosite-geolocation-cn' in rule_set_tags"
@@ -355,7 +354,7 @@
       loop_control:
         label: "{{ item.inbounds[0].stack }}"
 
-    - name: Assert TUN stacks and VLESS keep-alive by platform
+    - name: Assert TUN stacks, default log levels, and VLESS keep-alive by platform
       ansible.builtin.assert:
         that:
           - sing_box_ci_workstation.inbounds[0].stack == 'mixed'
@@ -364,6 +363,12 @@
           - sing_box_ci_icloud.inbounds[0].stack == 'gvisor'
           - sing_box_ci_android.inbounds[0].stack == 'gvisor'
           - sing_box_ci_openwrt.inbounds[0].stack == 'system'
+          - sing_box_ci_workstation.log.level == 'debug'
+          - sing_box_ci_iv.log.level == 'debug'
+          - sing_box_ci_windows.log.level == 'debug'
+          - sing_box_ci_icloud.log.level == 'info'
+          - sing_box_ci_android.log.level == 'info'
+          - sing_box_ci_openwrt.log.level == 'info'
           - >-
             (sing_box_ci_workstation.outbounds | selectattr('tag', 'equalto', 'proxy-self') | first).tcp_keep_alive
             == '30s'

@@ -48,8 +48,9 @@ and exports that contain credentials.
   sing-box check -C /etc/sing-box
 #+end_src
 
-=sing_box_log_level= defaults to =info=. Setting =trace= or =debug= is noisy on
-OpenWrt and iOS PacketTunnel.
+Desktop profiles default to =debug= (with =logrotate= bounding log size); OpenWrt
+and mobile exports default to =info=. Set =sing_box_log_level= explicitly to
+override all targets.
 
 The profile uses binary rule sets from
 [[https://github.com/SagerNet/sing-geosite/tree/rule-set][SagerNet/sing-geosite/rule-set]].
