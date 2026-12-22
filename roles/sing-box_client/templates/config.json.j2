@@ -1,8 +1,9 @@
-{% set portable = sing_box_icloud_profile or sing_box_windows_profile or sing_box_android_profile %}
+{% set mobile = sing_box_icloud_profile or sing_box_android_profile %}
+{% set portable = mobile or sing_box_windows_profile %}
 {
   "$schema": "https://sing-box.sagernet.org/schema.json",
   "log": {
-    "level": "{{ sing_box_log_level | default('trace') }}",
+    "level": "{{ sing_box_log_level | default('info') }}",
 {% if not sing_box_on_openwrt and not portable %}
     "output": "{{ sing_box_log_dir }}/sing-box.log",
 {% endif %}
@@ -14,38 +15,28 @@
         "tag": "google",
         "type": "https",
         "server": "8.8.8.8",
-        "detour": "proxy"
+        "detour": "select"
       },
       {
         "tag": "ali",
         "type": "https",
         "server": "223.5.5.5"
-      },
-      {
-        "tag": "cf",
-        "type": "https",
-        "server": "1.1.1.1",
-        "detour": "proxy"
-      },
-{% if not sing_box_on_openwrt %}
+      }{% if not sing_box_on_openwrt %},
       {
         "tag": "ts",
         "type": "tailscale",
         "endpoint": "ts-ep"
-      },
-{% endif %}
-      { "type": "local", "tag": "local" }
+      }{% endif %}
     ],
     "rules": [
       {
-        "type": "logical",
-        "mode": "or",
-        "rules": [
-          { "rule_set": "geosite-google" },
-          { "rule_set": "geosite-google-cn" }
-        ],
+        "rule_set": "geosite-google-cn",
         "server": "google",
         "client_subnet": "114.114.114.114/24"
+      },
+      {
+        "rule_set": "geosite-google",
+        "server": "google"
       },
       {
         "type": "logical",
@@ -265,9 +256,12 @@
       "stack": "system",
       "include_interface": ["br-lan"],
       "route_exclude_address_set": ["geoip-cn"],
-{% else %}
+{% elif mobile %}
       "address": ["172.18.0.1/30"],
       "stack": "gvisor",
+{% else %}
+      "address": ["172.18.0.1/30"],
+      "stack": "mixed",
 {% endif %}
       "auto_route": true,
       "strict_route": true
@@ -297,7 +291,9 @@
       "transport": {
         "type": "ws",
         "path": {{ sing_box_invalley_ws_path | to_json }}
-      }
+      },
+      "tcp_keep_alive": "30s",
+      "tcp_keep_alive_interval": "15s"
     },
 {% if sing_box_on_openwrt %}
     {
@@ -331,7 +327,9 @@
           "short_id": "{{ xray_env.REALITY_SHORT_ID }}"
         }
       },
-      "server_port": {{ xray_env.REALITY_PORT | int }}
+      "server_port": {{ xray_env.REALITY_PORT | int }},
+      "tcp_keep_alive": "30s",
+      "tcp_keep_alive_interval": "15s"
     },
 {% endif %}
     {
@@ -345,7 +343,8 @@
 {% if sing_box_on_openwrt %}
         "proxy-self-xhttp",
 {% endif %}
-        "proxy-self"
+        "proxy-self",
+        "proxy"
       ],
       "default": "proxy-self",
       "interrupt_exist_connections": false

@@ -305,7 +305,7 @@
         rule_set_tags: "{{ item.route.rule_set | map(attribute='tag') | list }}"
       ansible.builtin.assert:
         that:
-          - item.log.level == 'trace'
+          - item.log.level == 'info'
           - "'geosite-category-ads-all' not in rule_set_tags"
           - "'geosite-geolocation-!cn' not in rule_set_tags"
           - "'geosite-geolocation-cn' in rule_set_tags"
@@ -324,6 +324,53 @@
         - "{{ sing_box_ci_openwrt }}"
       loop_control:
         label: "{{ item.inbounds[0].stack }}"
+
+    - name: Assert DNS alignment, Google ECS scoping, keep-alive, and selector options
+      vars:
+        dns_server_tags: "{{ item.dns.servers | map(attribute='tag') | list }}"
+        google_dns: "{{ item.dns.servers | selectattr('tag', 'equalto', 'google') | first }}"
+        select_outbound: "{{ item.outbounds | selectattr('tag', 'equalto', 'select') | first }}"
+        iv_remote: "{{ item.outbounds | selectattr('tag', 'equalto', 'proxy-iv-remote') | first }}"
+      ansible.builtin.assert:
+        that:
+          - "'cf' not in dns_server_tags"
+          - "'local' not in dns_server_tags"
+          - google_dns.detour == 'select'
+          - item.dns.rules[0].rule_set == 'geosite-google-cn'
+          - item.dns.rules[0].client_subnet == '114.114.114.114/24'
+          - item.dns.rules[1].rule_set == 'geosite-google'
+          - item.dns.rules[1].client_subnet is not defined
+          - select_outbound.default == 'proxy-self'
+          - "'proxy' in select_outbound.outbounds"
+          - iv_remote.tcp_keep_alive == '30s'
+          - iv_remote.tcp_keep_alive_interval == '15s'
+        quiet: true
+      loop:
+        - "{{ sing_box_ci_workstation }}"
+        - "{{ sing_box_ci_iv }}"
+        - "{{ sing_box_ci_windows }}"
+        - "{{ sing_box_ci_icloud }}"
+        - "{{ sing_box_ci_android }}"
+        - "{{ sing_box_ci_openwrt }}"
+      loop_control:
+        label: "{{ item.inbounds[0].stack }}"
+
+    - name: Assert TUN stacks and VLESS keep-alive by platform
+      ansible.builtin.assert:
+        that:
+          - sing_box_ci_workstation.inbounds[0].stack == 'mixed'
+          - sing_box_ci_iv.inbounds[0].stack == 'mixed'
+          - sing_box_ci_windows.inbounds[0].stack == 'mixed'
+          - sing_box_ci_icloud.inbounds[0].stack == 'gvisor'
+          - sing_box_ci_android.inbounds[0].stack == 'gvisor'
+          - sing_box_ci_openwrt.inbounds[0].stack == 'system'
+          - >-
+            (sing_box_ci_workstation.outbounds | selectattr('tag', 'equalto', 'proxy-self') | first).tcp_keep_alive
+            == '30s'
+          - >-
+            (sing_box_ci_workstation.outbounds | selectattr('tag', 'equalto', 'proxy-self') | first).tcp_keep_alive_interval
+            == '15s'
+        quiet: true
 
     - name: Assert Windows profile drops logs and keeps API
       ansible.builtin.assert:

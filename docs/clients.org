@@ -48,7 +48,7 @@ and exports that contain credentials.
   sing-box check -C /etc/sing-box
 #+end_src
 
-=sing_box_log_level= is =trace=, the widest sing-box level. It is noisy on
+=sing_box_log_level= defaults to =info=. Setting =trace= or =debug= is noisy on
 OpenWrt and iOS PacketTunnel.
 
 The profile uses binary rule sets from
