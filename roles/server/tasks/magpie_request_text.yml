@@ -1,0 +1,29 @@
+---
+# Gateway mode hides request bodies unless showRequestText is saved on, and
+# hideRequestText wins. Keep both switches symmetric so true shows content
+# and false hides it regardless of gateway mode.
+
+- name: Reconcile Magpie request content
+  vars:
+    magpie_request_text_want:
+      - {key: showRequestText, value: "{{ 'on' if magpie_show_request_text | bool else 'off' }}"}
+      - {key: hideRequestText, value: "{{ 'off' if magpie_show_request_text | bool else 'on' }}"}
+  when:
+    - not ansible_check_mode
+    - "'magpie' in proxy_services"
+  block:
+    - name: Read Magpie request content settings
+      ansible.builtin.command:
+        argv: [docker, exec, magpie, magpie, settings, get, "{{ item.key }}"]
+      loop: "{{ magpie_request_text_want }}"
+      register: magpie_request_text_now
+      changed_when: false
+
+    - name: Save Magpie request content settings
+      ansible.builtin.command:
+        argv: [docker, exec, magpie, magpie, settings, set, "{{ item.item.key }}", "{{ item.item.value }}"]
+      loop: "{{ magpie_request_text_now.results }}"
+      loop_control:
+        label: "{{ item.item.key }}={{ item.item.value }}"
+      changed_when: true
+      when: item.stdout | trim != item.item.value

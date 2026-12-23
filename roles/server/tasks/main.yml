@@ -166,6 +166,9 @@
 - name: Keep magpie on its update channel
   ansible.builtin.import_tasks: magpie_channel.yml
 
+- name: Reconcile Magpie request content
+  ansible.builtin.import_tasks: magpie_request_text.yml
+
 - name: Reconcile Magpie's managed WARP proxy
   ansible.builtin.import_tasks: magpie_warp.yml
 

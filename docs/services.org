@@ -40,6 +40,10 @@ rendered. =MAGPIE_NO_ACCOUNTS= defaults off (=magpie_no_accounts: false=); set i
 to =true= on a host to refuse subscription sign-in. Deploy also runs
 =magpie update channel= so the process follows =magpie_update_channel=
 (=stable= by default, or =every=). The image tag does not choose that channel.
+Deploy also sets =showRequestText= and =hideRequestText= from
+=magpie_show_request_text= (=true= by default: =showRequestText= on and
+=hideRequestText= off; =false= flips both). Gateway mode hides request bodies
+until =showRequestText= is on, and =hideRequestText= wins.
 
 When =warp= is selected, deploy sets the =proxy= of each Anthropic and Claude
 Code provider to =socks5h://warp:9091= by default. When =warp= is disabled but

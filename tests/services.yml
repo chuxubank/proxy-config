@@ -89,6 +89,8 @@
       vars:
         server_tasks: "{{ lookup('file', playbook_dir ~ '/../roles/server/tasks/main.yml') }}"
         warp_tasks: "{{ lookup('file', playbook_dir ~ '/../roles/server/tasks/magpie_warp.yml') }}"
+        request_text_tasks: "{{ lookup('file', playbook_dir ~ '/../roles/server/tasks/magpie_request_text.yml') }}"
+        server_defaults: "{{ lookup('file', playbook_dir ~ '/../roles/server/defaults/main.yml') }}"
       ansible.builtin.assert:
         that:
           - "'Render FreshRSS environment' not in server_tasks"
@@ -98,6 +100,11 @@
           - "'/tmp/magpie-providers.json' not in warp_tasks"
           - "'docker cp' not in warp_tasks"
           - "'notify: Restart magpie' in warp_tasks"
+          - "'import_tasks: magpie_request_text.yml' in server_tasks"
+          - "'magpie_show_request_text: true' in server_defaults"
+          - "'showRequestText' in request_text_tasks"
+          - "'hideRequestText' in request_text_tasks"
+          - "'not ansible_check_mode' in request_text_tasks"
           - not (playbook_dir ~ '/../roles/server/files/example.env') is exists
           - not (playbook_dir ~ '/../roles/server/files/rss/example.env') is exists
           - not (playbook_dir ~ '/../roles/server/templates/rss_env.j2') is exists
