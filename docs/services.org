@@ -45,6 +45,10 @@ Deploy also sets =showRequestText= and =hideRequestText= from
 =hideRequestText= off; =false= flips both). Gateway mode hides request bodies
 until =showRequestText= is on, and =hideRequestText= wins.
 
+Magpie sets =AGY_TUI_SPARES= to =0= to save memory. Antigravity requests may
+start more slowly because agy-tui skips prewarming. A terminal waiting for
+an answer can still stay open.
+
 When =warp= is selected, deploy sets the =proxy= of each Anthropic and Claude
 Code provider to =socks5h://warp:9091= by default. When =warp= is disabled but
 =magpie= remains selected, deploy removes that setting only where it matches

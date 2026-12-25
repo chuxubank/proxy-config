@@ -162,6 +162,7 @@
           - "'3425:3425' not in compose"
           - "'3430:3430' not in compose"
           - "'0.0.0.0:3430' in compose"
+          - "magpie_svc.environment.AGY_TUI_SPARES == '0'"
           - prometheus.scrape_configs[0].static_configs[0].targets == ['caddy:9180']
           - xray.outbounds | selectattr('tag', 'equalto', 'warp') | list | length == 0
           - xray.routing.rules[1].outboundTag == 'direct'
