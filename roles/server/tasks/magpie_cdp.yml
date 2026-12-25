@@ -1,0 +1,65 @@
+---
+# Host unix socket at /run/magpie-cdp/chrome.sock (ssh -R from the operator Mac).
+# magpie_cdp (socat) listens on 127.0.0.1:9222 inside Magpie's network namespace.
+- name: Ensure Magpie CDP runtime directory exists before Compose
+  ansible.builtin.file:
+    path: /run/magpie-cdp
+    state: directory
+    mode: "0700"
+    owner: root
+    group: root
+  when:
+    - "'magpie_cdp' in proxy_services"
+    - inventory_hostname != 'localhost'
+
+- name: Ensure Magpie CDP runtime directory is recreated after reboot
+  ansible.builtin.copy:
+    dest: /etc/tmpfiles.d/magpie-cdp.conf
+    mode: "0644"
+    content: |
+      d /run/magpie-cdp 0700 root root -
+  when:
+    - "'magpie_cdp' in proxy_services"
+    - inventory_hostname != 'localhost'
+
+- name: Drop Magpie CDP tmpfiles when the sidecar is not selected
+  ansible.builtin.file:
+    path: /etc/tmpfiles.d/magpie-cdp.conf
+    state: absent
+  when:
+    - "'magpie_cdp' not in proxy_services"
+    - inventory_hostname != 'localhost'
+
+- name: Stat legacy Gemini CDP sshd drop-in
+  ansible.builtin.stat:
+    path: /etc/ssh/sshd_config.d/99-gemini-cdp.conf
+  register: legacy_gemini_cdp_sshd
+  when: inventory_hostname != 'localhost'
+
+- name: Read legacy Gemini CDP sshd drop-in
+  ansible.builtin.slurp:
+    path: /etc/ssh/sshd_config.d/99-gemini-cdp.conf
+  register: legacy_gemini_cdp_sshd_body
+  when:
+    - inventory_hostname != 'localhost'
+    - legacy_gemini_cdp_sshd.stat.exists | default(false)
+
+- name: Remove legacy Gemini CDP sshd drop-in when it matches the old managed snippet
+  ansible.builtin.file:
+    path: /etc/ssh/sshd_config.d/99-gemini-cdp.conf
+    state: absent
+  when:
+    - inventory_hostname != 'localhost'
+    - legacy_gemini_cdp_sshd_body.content is defined
+    - legacy_gemini_cdp_sshd_body.content | b64decode | trim == 'GatewayPorts clientspecified'
+  register: legacy_gemini_cdp_sshd_removed
+
+- name: Reload sshd after legacy Gemini CDP drop-in removal
+  ansible.builtin.systemd:
+    name: ssh
+    state: reloaded
+  when:
+    - inventory_hostname != 'localhost'
+    - not ansible_check_mode
+    - legacy_gemini_cdp_sshd_removed is changed
+

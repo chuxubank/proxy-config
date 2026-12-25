@@ -151,8 +151,26 @@ services:
       MAGPIE_WEB_URL: https://magpie.${DOMAIN:-localhost}
       MAGPIE_WEB_KEY: "${MAGPIE_WEB_KEY:-}"
       AGY_TUI_SPARES: "0"
+      # Loopback inside Magpie's net namespace; magpie_cdp bridges to the host unix socket.
+      GEMINI_WEB_BROWSER_CDP: "http://127.0.0.1:9222"
     volumes:
       - magpie_config:/config
+    logging: *default-logging
+
+  # Shares Magpie's network namespace. Host forwards Chrome CDP to /run/magpie-cdp/chrome.sock.
+  magpie_cdp:
+    profiles: [magpie_cdp]
+    container_name: magpie_cdp
+    image: alpine/socat@sha256:9377a8c05fe81402d2f68885eb417d485c02c1456b9ca6b8b60ce09064252908
+    restart: unless-stopped
+    network_mode: service:magpie
+    depends_on:
+      - magpie
+    volumes:
+      - /run/magpie-cdp:/cdp:ro
+    command:
+      - TCP-LISTEN:9222,bind=127.0.0.1,reuseaddr,fork
+      - UNIX-CONNECT:/cdp/chrome.sock
     logging: *default-logging
 
 volumes:

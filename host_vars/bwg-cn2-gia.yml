@@ -1,6 +1,8 @@
 # Keep only the proxy path on this VPS. Monitoring, RSS, and asspp are disabled.
+# Gemini web sign-in uses this Mac's Chrome through make gemini-login.
 proxy_services:
   - caddy
   - xray
   - warp
   - magpie
+  - magpie_cdp

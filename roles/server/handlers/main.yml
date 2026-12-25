@@ -1,6 +1,8 @@
 ---
 - name: Restart magpie
   ansible.builtin.command:
-    argv: [docker, restart, magpie]
+    argv: [docker, restart, "{{ item }}"]
+  loop: "{{ ['magpie'] + (['magpie_cdp'] if 'magpie_cdp' in proxy_services else []) }}"
   when: not ansible_check_mode
   changed_when: true
+

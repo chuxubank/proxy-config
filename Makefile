@@ -18,7 +18,7 @@ ROLE_FLAGS       = $(TAGS_FLAG) $(SKIP_TAGS_FLAG) $(EXTRA)
 PLAYBOOK_INVENTORY = $(if $(filter openwrt.yml,$(notdir $(PLAYBOOK))),,--inventory inventory.yml)
 
 .PHONY: help deps syntax check diff local local-install server pve openwrt openwrt-wan openwrt-upgrade arch pull \
-        reload mcp lint cleanup test-services test ci android
+        reload mcp lint cleanup test-services test ci android gemini-login
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) \
@@ -60,6 +60,9 @@ local-install: ## Apply workstation changes including binary installs
 
 server: ## Deploy to the VPS group
 	ansible-playbook server.yml --inventory inventory.yml $(LIMIT_FLAG) $(ROLE_FLAGS)
+
+gemini-login: ## Forward this Mac's Chrome to Magpie's CDP socket and leave it open
+	GEMINI_SSH_HOST=$${GEMINI_SSH_HOST:-bwg-cn2} python3 -B scripts/gemini_login.py
 
 pve: ## Apply the Proxmox play
 	ansible-playbook pve.yml --inventory inventory.yml --limit pve_group $(ROLE_FLAGS)
@@ -105,6 +108,7 @@ lint: ## Run ansible-lint if available
 
 test-services: ## Validate service lists, templates and client disable paths locally
 	python3 -B tests/test_make_targets.py
+	python3 -B tests/test_gemini_login.py
 	python3 -B tests/pve_disk.py
 	@py=$$(ansible --version | sed -n 's/.*python version.*(\([^)]*\))[[:space:]]*$$/\1/p'); \
 	test -n "$$py"; \

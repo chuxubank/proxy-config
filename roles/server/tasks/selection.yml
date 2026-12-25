@@ -7,8 +7,13 @@
       - >-
         proxy_services | difference(['caddy', 'xray', 'warp', 'prometheus', 'grafana',
                                      'freshrss', 'rsshub', 'redis', 'browserless', 'asspp',
-                                     'magpie']) | length == 0
+                                     'magpie', 'magpie_cdp']) | length == 0
     fail_msg: proxy_services must be a list of known Compose service names, including dependencies.
+
+- name: Require Magpie when the CDP sidecar is selected
+  ansible.builtin.assert:
+    that: ('magpie_cdp' not in proxy_services) or ('magpie' in proxy_services)
+    fail_msg: magpie_cdp requires magpie in proxy_services.
 
 - name: Show host service selection
   ansible.builtin.debug:

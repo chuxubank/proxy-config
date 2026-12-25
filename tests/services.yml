@@ -4,7 +4,7 @@
   connection: local
   gather_facts: false
   vars:
-    proxy_services: [caddy, xray, rsshub, redis, browserless, magpie]
+    proxy_services: [caddy, xray, rsshub, redis, browserless, magpie, magpie_cdp]
     render_dir: "{{ playbook_dir }}/.render/services"
     compose_binary_env: "{{ lookup('env', 'COMPOSE_BINARY') | trim }}"
     proxy_env: {DOMAIN: example.test, EMAIL: admin@example.test, CF_API_TOKEN: ci-stub}
@@ -65,6 +65,23 @@
     - name: Assert validation ran
       ansible.builtin.assert:
         that: rejected_typo | default(false)
+
+    - name: Reject Magpie CDP without Magpie
+      block:
+        - name: Validate magpie CDP-only selection
+          ansible.builtin.include_role:
+            name: "{{ playbook_dir }}/../roles/server"
+            tasks_from: selection
+          vars:
+            proxy_services: [magpie_cdp]
+      rescue:
+        - name: Record expected Magpie CDP dependency rejection
+          ansible.builtin.set_fact:
+            rejected_magpie_cdp_without_magpie: true
+
+    - name: Assert Magpie CDP requires Magpie
+      ansible.builtin.assert:
+        that: rejected_magpie_cdp_without_magpie | default(false)
 
     - name: Check cleanup stays separate from deployment and preserves data
       vars:
@@ -142,6 +159,9 @@
         caddy: "{{ lookup('file', render_dir ~ '/caddy/Caddyfile') }}"
         envfile: "{{ lookup('file', render_dir ~ '/.env') }}"
         compose: "{{ lookup('file', render_dir ~ '/compose.yml') }}"
+        compose_parsed: "{{ compose | from_yaml }}"
+        magpie_svc: "{{ compose_parsed.services.magpie }}"
+        magpie_cdp_svc: "{{ compose_parsed.services.magpie_cdp }}"
         xray: "{{ lookup('file', render_dir ~ '/xray.json') | from_json }}"
         prometheus: "{{ lookup('file', render_dir ~ '/prometheus.yml') | from_yaml }}"
       ansible.builtin.assert:
@@ -162,7 +182,21 @@
           - "'3425:3425' not in compose"
           - "'3430:3430' not in compose"
           - "'0.0.0.0:3430' in compose"
+          - "'GEMINI_CDP_HOST=' not in envfile"
+          - "magpie_svc.network_mode is not defined"
+          - "magpie_svc.ports | default([]) | length == 0"
           - "magpie_svc.environment.AGY_TUI_SPARES == '0'"
+          - "magpie_svc.environment.GEMINI_WEB_BROWSER_CDP == 'http://127.0.0.1:9222'"
+          - "magpie_svc.extra_hosts | default([]) | length == 0"
+          - "magpie_cdp_svc.container_name == 'magpie_cdp'"
+          - "magpie_cdp_svc.ports | default([]) | length == 0"
+          - "magpie_cdp_svc.network_mode == 'service:magpie'"
+          - "magpie_cdp_svc.image is search('^alpine/socat@sha256:')"
+          - "magpie_cdp_svc.volumes == ['/run/magpie-cdp:/cdp:ro']"
+          - "magpie_cdp_svc.command[0] == 'TCP-LISTEN:9222,bind=127.0.0.1,reuseaddr,fork'"
+          - "magpie_cdp_svc.command[1] == 'UNIX-CONNECT:/cdp/chrome.sock'"
+          - "'9222:9222' not in compose"
+          - "'gemini_browser' not in caddy"
           - prometheus.scrape_configs[0].static_configs[0].targets == ['caddy:9180']
           - xray.outbounds | selectattr('tag', 'equalto', 'warp') | list | length == 0
           - xray.routing.rules[1].outboundTag == 'direct'

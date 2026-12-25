@@ -19,6 +19,7 @@ the desired state; apply the deployment to update the running VPS.
 | =xray= | Xray proxy server | =caddy= | =bwg-cn2-gia= |
 | =warp= | WARP SOCKS5 outbound | — | =bwg-cn2-gia= |
 | =magpie= | Model gateway for OpenAI, Anthropic, and Gemini | — | =bwg-cn2-gia= |
+| =magpie_cdp= | Gemini CDP socat sidecar for Magpie | =magpie= | =bwg-cn2-gia= |
 | =prometheus= | Metrics collection and time-series storage | — | Disabled |
 | =grafana= | Monitoring dashboards | =prometheus= | Disabled |
 | =freshrss= | RSS reader | — | Disabled |
@@ -29,7 +30,30 @@ the desired state; apply the deployment to update the running VPS.
 
 Magpie is the =magpie= Compose service (=ghcr.io/yetone/magpie:stable=). It listens
 on ports 3425 and 3430 inside the Compose network and publishes neither on the
-host. Caddy serves =magpie.$DOMAIN= with no =basic_auth= and no
+host. The image has no Chrome. Gemini web sign-in uses local Chrome on the
+operator Mac, a host Unix socket at =/run/magpie-cdp/chrome.sock=, and the
+=magpie_cdp= sidecar (=alpine/socat=, profile =magpie_cdp=). The sidecar shares
+Magpie's network namespace (=network_mode: service:magpie=), listens on
+=127.0.0.1:9222= there, and connects to the forwarded socket on the host.
+=GEMINI_WEB_BROWSER_CDP= is =http://127.0.0.1:9222=. Nothing publishes CDP on
+a public port. Each deploy creates =/run/magpie-cdp= (mode 0700, root) before
+Compose and installs =systemd-tmpfiles= so the directory exists after reboot.
+Disabling =magpie_cdp= drops that tmpfiles snippet only. It does not delete
+=/run/magpie-cdp=. A prior deploy that set =GatewayPorts clientspecified= in
+=/etc/ssh/sshd_config.d/99-gemini-cdp.conf= is cleaned up when that file still
+matches the old managed snippet. sshd is reloaded only on removal. No new sshd
+settings are added for CDP.
+
+=make gemini-login= starts Chrome on this Mac with a temporary profile and a
+dynamic debugging port. One foreground =ssh -R= to the =bwg-cn2= root alias
+(override with =GEMINI_SSH_HOST=) publishes a private pending socket under
+=/run/magpie-cdp=. That side holds =flock= on the directory, rejects a
+non-socket at =chrome.sock=, and atomically renames the pending socket onto
+it. The command stays up only after =magpie_cdp= reports this same browser
+from =http://127.0.0.1:9222/json/version=. Sign-in then opens in that local
+window. Closing the command closes the tunnel and removes the socket. Renewal
+needs it up again. The Google account is not entered by the command.
+Caddy serves =magpie.$DOMAIN= with no =basic_auth= and no
 =MAGPIE_TRUST_PROXY=. =/v1= and =/v1beta= go to the gateway on 3425; every
 other path goes to the web UI on 3430. Callers of the gateway send the gateway
 key from =Personal/Tech/AI/Magpie=; the role installs that key under the name
@@ -73,6 +97,7 @@ proxy_services:
   - xray
   - warp
   - magpie
+  - magpie_cdp
 #+end_src
 
 Compose files remain native. Every service has a matching Compose profile, and
