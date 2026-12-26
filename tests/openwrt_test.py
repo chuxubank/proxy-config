@@ -63,6 +63,11 @@ class OpenwrtTests(unittest.TestCase):
         self.assertEqual(restore["vars"]["openwrt_apk_expected_release"], "{{ openwrt_version }}")
 
     def test_vantage_isolation_and_release_guards(self):
+        # Feed packages only: upstream sing-box APK is included when sing_box_on_openwrt.
+        sing_box_distro = read_yaml(ROOT / "roles/sing-box_client/vars/main.yml")["sing_box_openwrt_packages"]
+        self.assertNotIn("sing-box", sing_box_distro)
+        feed_world = {"python3", "xray-core", *sing_box_distro}
+
         def setup_root():
             d = tempfile.TemporaryDirectory(); self.addCleanup(d.cleanup); root = Path(d.name)
             (root / "world").touch(); apk = root / "apk"; apk.write_text(FAKE_APK); apk.chmod(0o700)
@@ -85,7 +90,8 @@ class OpenwrtTests(unittest.TestCase):
                         "openwrt_package_mirror": "https://mirror.invalid/openwrt/", "openwrt_vantage_repository": VANTAGE,
                         "openwrt_vantage_packages": ["luci-theme-vantage"], "fixture_release": str(root / "os-release"),
                         "fixture_distfeeds": str(root / "distfeeds.list"), "fixture_python": str(root / "python-present"),
-                        "xray_openwrt_packages": ["xray-core"], "sing_box_openwrt_packages": ["kmod-tun", "sing-box"],
+                        "xray_openwrt_packages": ["xray-core"], "sing_box_openwrt_packages": sing_box_distro,
+                        "sing_box_on_openwrt": False,
                     } | extra, "environment": {"PATH": f"{root}:{os.environ['PATH']}"},
                     "module_defaults": {"community.general.apk": {"world": str(root / "world")}}, "tasks": tasks}], sort_keys=False))
                 return subprocess.run(["ansible-playbook", "-i", "localhost,", str(pb)], cwd=ROOT, text=True, capture_output=True,
@@ -105,14 +111,19 @@ class OpenwrtTests(unittest.TestCase):
         root, _, _, play, prov = setup_root()
         r = play(prov(key_down=True)); self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("synthetic Vantage key outage", r.stdout)
-        self.assertEqual(set((root / "world").read_text().split()), {"python3", "xray-core", "kmod-tun", "sing-box"})
+        calls = [json.loads(l) for l in (root / "apk.log").read_text().splitlines()]
+        self.assertFalse(any("sing-box" in arg for c in calls for arg in c))
+        self.assertEqual(set((root / "world").read_text().split()), feed_world)
+        self.assertNotIn("sing-box", (root / "world").read_text().split())
 
         root, _, _, play, prov = setup_root()
         (root / "broken-feed").touch()
         tasks = prov(); r = play(tasks); self.assertEqual(r.returncode, 0, r.stdout + r.stderr); self.assertIn("synthetic Vantage feed outage", r.stdout)
         calls = [json.loads(l) for l in (root / "apk.log").read_text().splitlines()]
         self.assertNotIn(VANTAGE, [x for c in calls[:-1] for x in c]); self.assertIn(VANTAGE, calls[-1])
-        self.assertEqual(set((root / "world").read_text().split()), {"python3", "xray-core", "kmod-tun", "sing-box"})
+        self.assertFalse(any("sing-box" in arg for c in calls for arg in c))
+        self.assertEqual(set((root / "world").read_text().split()), feed_world)
+        self.assertNotIn("sing-box", (root / "world").read_text().split())
         (root / "apk.log").unlink(); self.assertEqual(play(tasks).returncode, 0)
         self.assertFalse(any("add" in c for c in [json.loads(l) for l in (root / "apk.log").read_text().splitlines()]))
 
@@ -170,10 +181,14 @@ class OpenwrtTests(unittest.TestCase):
             output = invoke("--tags", "install")
             for name in ("Check whether Python is available on OpenWrt", "Gather OpenWrt facts"):
                 self.assertIn(name, output)
-            expected = set()
-            for role, key in (("xray_client", "xray_openwrt_packages"), ("sing-box_client", "sing_box_openwrt_packages")):
-                expected.update(read_yaml(ROOT / "roles" / role / "vars/main.yml")[key])
-            self.assertEqual(set(world.read_text().split()), expected)
+            sing_box_distro = read_yaml(ROOT / "roles/sing-box_client/vars/main.yml")["sing_box_openwrt_packages"]
+            self.assertNotIn("sing-box", sing_box_distro)
+            expected = set(sing_box_distro)
+            expected.update(read_yaml(ROOT / "roles/xray_client/vars/main.yml")["xray_openwrt_packages"])
+            installed = set(world.read_text().split())
+            self.assertEqual(installed, expected)
+            self.assertNotIn("sing-box", installed)
+            self.assertFalse(any("sing-box" in arg for line in (root / "apk.log").read_text().splitlines() for arg in json.loads(line)))
 
             skipped = invoke("--list-tasks", "--skip-tags", "install")
             self.assertIn("Gather OpenWrt facts", skipped)

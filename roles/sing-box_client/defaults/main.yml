@@ -8,7 +8,11 @@ sing_box_log_level: ""
 sing_box_tailscale_auth_token: >-
   {{ lookup('community.general.passwordstore', 'Network/Tailscale', subkey='auth-key-sing-box') }}
 
-# OpenWrt sing-box 1.13 peer relay. Only that profile's ts-ep reads these.
+# SagerNet OpenWrt x86_64 APK. Update the version and release digest together.
+sing_box_openwrt_version: "1.14.11"
+sing_box_openwrt_sha256: c30a345bb173af5d5ff8acf96c78f21b69d54808f21174a81b699a046c9cc540
+
+# OpenWrt peer relay. Only that profile's ts-ep reads these.
 # The endpoint does not advertise a tag. Assign the tag and the
 # tailscale.com/cap/relay grant in the Tailscale admin console. Allow this
 # UDP port on the host firewall; the OpenWrt role does not add that rule.

@@ -1,0 +1,91 @@
+---
+- name: Require the architecture of the pinned OpenWrt APK
+  ansible.builtin.assert:
+    that: ansible_facts['architecture'] == 'x86_64'
+    fail_msg: The pinned SagerNet OpenWrt APK requires x86_64.
+
+- name: Read the installed sing-box package
+  ansible.builtin.command: apk --repositories-file /dev/null list --installed sing-box
+  register: sing_box_installed_apk
+  check_mode: false
+  changed_when: false
+
+- name: Install the pinned SagerNet release
+  vars:
+    sing_box_apk_cache: >-
+      {{ lookup('env', 'XDG_CACHE_HOME') | default(lookup('env', 'HOME') ~ '/.cache', true) }}/proxy/sing-box-openwrt
+    sing_box_apk_url: https://github.com/SagerNet/sing-box/releases/download/v{{ sing_box_openwrt_version }}
+  when: not sing_box_installed_apk.stdout.startswith('sing-box-' ~ sing_box_openwrt_version ~ '-r0 ')
+  block:
+    - name: Report pending sing-box installation in check mode
+      ansible.builtin.debug:
+        msg: "Would install {{ sing_box_openwrt_apk }}"
+      changed_when: true
+      when: ansible_check_mode
+
+    - name: Stage the release only when applying changes
+      when: not ansible_check_mode
+      block:
+        - name: Create the controller APK cache
+          ansible.builtin.file:
+            path: "{{ sing_box_apk_cache }}"
+            state: directory
+            mode: "0700"
+          delegate_to: localhost
+
+        - name: Fetch the pinned OpenWrt APK on the controller
+          ansible.builtin.get_url:
+            url: "{{ sing_box_apk_url }}/{{ sing_box_openwrt_apk }}"
+            dest: "{{ sing_box_apk_cache }}/{{ sing_box_openwrt_apk }}"
+            checksum: "sha256:{{ sing_box_openwrt_sha256 }}"
+            mode: "0600"
+            timeout: 60
+          delegate_to: localhost
+
+        - name: Create a private APK staging directory
+          ansible.builtin.tempfile:
+            state: directory
+            path: /tmp
+            prefix: sing-box.
+          register: sing_box_apk_stage
+
+        - name: Transfer the APK to OpenWrt
+          ansible.builtin.copy:
+            src: "{{ sing_box_apk_cache }}/{{ sing_box_openwrt_apk }}"
+            dest: "{{ sing_box_apk_stage.path }}/sing-box.apk"
+            mode: "0600"
+
+        # SagerNet APKs are outside the distribution trust store. Scope the
+        # exception to the digest-verified local file with no feeds or network.
+        - name: Verify and unpack the local APK before upgrading
+          ansible.builtin.shell: |
+            set -euo pipefail
+            echo '{{ sing_box_openwrt_sha256 }}  sing-box.apk' | sha256sum -c -
+            apk --no-network --repositories-file /dev/null --allow-untrusted extract ./sing-box.apk
+            ./usr/bin/sing-box version | grep -Fx {{ ('sing-box version ' ~ sing_box_openwrt_version) | quote }}
+          args:
+            chdir: "{{ sing_box_apk_stage.path }}"
+          changed_when: false
+
+        - name: Validate the existing managed profile with the new core
+          ansible.builtin.shell: |
+            if [ -f {{ sing_box_config_file | quote }} ]; then
+              ./usr/bin/sing-box check -C {{ sing_box_config_dir | quote }}
+            fi
+          args:
+            chdir: "{{ sing_box_apk_stage.path }}"
+          changed_when: false
+          no_log: true
+
+        - name: Install the verified local APK without running the bundled service scripts
+          ansible.builtin.command:
+            cmd: apk --no-network --repositories-file /dev/null --allow-untrusted add --no-scripts ./sing-box.apk
+            chdir: "{{ sing_box_apk_stage.path }}"
+          changed_when: true
+          notify: Restart sing-box service
+      always:
+        - name: Remove the staged APK and extracted files
+          ansible.builtin.file:
+            path: "{{ sing_box_apk_stage.path }}"
+            state: absent
+          when: sing_box_apk_stage.path is defined

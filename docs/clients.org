@@ -66,9 +66,23 @@ server instead of failing the profile.
 
 ** OpenWrt peer relay
 
-OpenWrt stays on sing-box 1.13 and renders one =ts-ep= endpoint. =ssh_server=
-is a 1.14 field, so this endpoint does not set it, and it does not set
-=advertise_exit_node=, =accept_routes=, or =exit_node_allow_lan_access=. It is
+On OpenWrt 25.12 x86_64, =make openwrt TAGS=sing-box= installs the pinned
+[[https://github.com/SagerNet/sing-box/releases/tag/v1.14.11][SagerNet 1.14.11 APK]]
+and applies the sing-box profile. It leaves the firmware
+and Xray in place. The guest uses its distribution feeds for dependencies.
+Ansible verifies the APK's SHA-256 before installing it offline. Update
+=sing_box_openwrt_version= and =sing_box_openwrt_sha256= together with the
+Linux profile check in CI.
+
+Rule-set downloads use the =rule-set= HTTP client through =select=. DNS
+queries that miss the explicit domain rules go to AliDNS and proxied Google
+DNS in parallel. An answer matching =geoip-cn= from AliDNS takes priority.
+Otherwise Google DNS supplies the answer. The AliDNS probe times out after
+2 seconds. OpenWrt caches DNS answers on disk and can serve expired answers
+while refreshing them in the background. It does not query Tailscale DNS.
+
+OpenWrt renders one =ts-ep= endpoint. It omits =ssh_server=,
+=advertise_exit_node=, =accept_routes=, and =exit_node_allow_lan_access=. It is
 not an exit node. Routes for =100.64.0.0/10= and =ts.net= stay absent; the
 relay listens on the host UDP port and does not depend on those routes.
 The endpoint dials coordination through =proxy-self=. On OpenWrt this is

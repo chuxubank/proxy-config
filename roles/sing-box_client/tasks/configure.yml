@@ -10,6 +10,16 @@
 - name: Load sing-box installation tasks
   ansible.builtin.import_tasks: install.yml
 
+# The upstream APK ships a sample listener. Never load it alongside 50-config.json.
+- name: Remove the sample OpenWrt sing-box config
+  ansible.builtin.file:
+    path: "{{ sing_box_config_dir }}/config.json"
+    state: absent
+  diff: false
+  when: sing_box_on_openwrt
+  notify: Restart sing-box service
+  tags: install
+
 - name: Ensure sing-box config directory exists
   ansible.builtin.file:
     path: "{{ sing_box_config_dir }}"
@@ -17,6 +27,14 @@
     mode: "0755"
     owner: "{{ sing_box_on_openwrt | ternary('root', ansible_facts['user_id']) }}"
   when: not sing_box_on_windows
+
+- name: Restrict the OpenWrt working directory containing cached DNS answers
+  ansible.builtin.file:
+    path: /usr/share/sing-box
+    state: directory
+    owner: root
+    mode: "0700"
+  when: sing_box_on_openwrt
 
 - name: Ensure sing-box log directory exists
   become: "{{ (not sing_box_on_openwrt) and (use_become | default(false)) }}"
@@ -90,15 +108,6 @@
     - Restart sing-box service
   when: not sing_box_on_windows
 
-- name: Remove leftover OpenWrt sing-box config.json
-  ansible.builtin.file:
-    path: "{{ sing_box_config_dir }}/config.json"
-    state: absent
-  diff: false
-  when: sing_box_on_openwrt
-  notify:
-    - Restart sing-box service
-
 - name: Install OpenWrt sing-box init script
   ansible.builtin.copy:
     src: openwrt.init
@@ -154,6 +163,8 @@
   ansible.builtin.include_role:
     name: common
     tasks_from: configure_openwrt_service
+    apply:
+      tags: [sing-box]
   vars:
     common_openwrt_service_name: "{{ sing_box_openwrt_service_name }}"
     common_openwrt_uci_package: sing-box

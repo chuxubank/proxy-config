@@ -5,7 +5,8 @@
   roles:
     - openwrt
     - xray_client
-    - sing-box_client
+    - role: sing-box_client
+      tags: [sing-box]
   post_tasks:
     - name: Provision the optional Vantage LuCI theme after the proxy clients
       ansible.builtin.include_role:

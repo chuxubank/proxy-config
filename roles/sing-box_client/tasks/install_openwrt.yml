@@ -4,11 +4,18 @@
     name: openwrt
     tasks_from: apk_repositories
     apply:
-      tags: install
+      tags: [install, sing-box]
   when: openwrt_apk_repositories is not defined
 
-- name: Install sing-box packages with apk
+- name: Install sing-box dependencies from the guest distribution
   community.general.apk:
     name: "{{ sing_box_openwrt_packages }}"
     repository: "{{ openwrt_apk_repositories }}"
-    state: latest
+    state: present
+
+- name: Install the SagerNet OpenWrt package
+  ansible.builtin.include_tasks:
+    file: install_openwrt_apk.yml
+    apply:
+      tags: [install, sing-box]
+  when: sing_box_on_openwrt

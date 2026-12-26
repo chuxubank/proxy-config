@@ -49,11 +49,6 @@
         ],
         "server": "ali"
       },
-{% if sing_box_on_openwrt %}
-      {
-        "server": "google"
-      }
-{% else %}
       {
         "action": "evaluate",
         "server": "ali",
@@ -66,6 +61,12 @@
         "action": "respond",
         "race": true
       },
+{% if sing_box_on_openwrt %}
+      {
+        "server": "google",
+        "speculative": true
+      }
+{% else %}
       {
         "action": "evaluate",
         "server": "ts",
@@ -79,20 +80,15 @@
       }
 {% endif %}
     ],
-{% if not sing_box_on_openwrt %}
     "optimistic": true,
-{% endif %}
     "strategy": "ipv4_only"
   },
-{% if not sing_box_on_openwrt %}
-  {# OpenWrt 25.12 ships sing-box 1.13.x; unified HTTP clients require 1.14. #}
   "http_clients": [
     {
       "tag": "rule-set",
       "detour": "select"
     }
   ],
-{% endif %}
   "route": {
     "rules": [
       {
@@ -241,9 +237,7 @@
     ],
     "final": "select",
     "default_domain_resolver": "ali",
-{% if not sing_box_on_openwrt %}
     "default_http_client": "rule-set",
-{% endif %}
     "auto_detect_interface": true
   },
   "inbounds": [
@@ -424,9 +418,7 @@
 {% endif %}
   "experimental": {
     "cache_file": {
-{% if not sing_box_on_openwrt %}
       "store_dns": true,
-{% endif %}
       "enabled": true
     }
   }
