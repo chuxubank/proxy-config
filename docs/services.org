@@ -44,15 +44,16 @@ Disabling =magpie_cdp= drops that tmpfiles snippet only. It does not delete
 matches the old managed snippet. sshd is reloaded only on removal. No new sshd
 settings are added for CDP.
 
-=make gemini-login= starts Chrome on this Mac with a temporary profile and a
-dynamic debugging port. One foreground =ssh -R= to the =bwg-cn2= root alias
+=make gemini-login= starts Chrome with a temporary profile on the operator Mac.
+See [[file:gemini-web.org][Gemini Web sign-in and session recovery]] for the login steps and when
+the tunnel is needed. One foreground =ssh -R= to the =bwg-cn2= root alias
 (override with =GEMINI_SSH_HOST=) publishes a private pending socket under
 =/run/magpie-cdp=. That side holds =flock= on the directory, rejects a
 non-socket at =chrome.sock=, and atomically renames the pending socket onto
 it. The command stays up only after =magpie_cdp= reports this same browser
-from =http://127.0.0.1:9222/json/version=. Sign-in then opens in that local
-window. Closing the command closes the tunnel and removes the socket. Renewal
-needs it up again. The Google account is not entered by the command.
+from =http://127.0.0.1:9222/json/version=. Stopping the command closes the
+tunnel and removes the socket.
+
 Caddy serves =magpie.$DOMAIN= with no =basic_auth= and no
 =MAGPIE_TRUST_PROXY=. =/v1= and =/v1beta= go to the gateway on 3425; every
 other path goes to the web UI on 3430. Callers of the gateway send the gateway

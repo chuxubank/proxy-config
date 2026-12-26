@@ -37,6 +37,7 @@ in the repository.
 | =make local= | Apply workstation changes, skipping binary installs |
 | =make local-install= | Apply workstation changes including binary installs |
 | =make server= | Deploy the VPS play |
+| =make gemini-login= | Connect Chrome on the Mac to Magpie for Gemini Web sign-in |
 | =make pull= | Pull selected VPS images and recreate containers that use a new one |
 | =make reload= | Pull images and recreate the deployed Compose project |
 | =make cleanup= | Explicitly clean unused VPS images and APT downloads; preserve data |
@@ -64,6 +65,7 @@ a limit cannot select hosts from another play:
 * Documentation
 
 - [[file:docs/services.org][Services and VPS placement]] — Compose services, dependencies, profiles, disabling services, and migration notes.
+- [[file:docs/gemini-web.org][Gemini Web in Magpie]] — Sign in from a Mac, disconnect, and recover an expired session.
 - [[file:docs/deployment.org][Deployment]] — Inventory, Make targets, validation, secrets, and Proxmox/OpenWrt deployment.
 - [[file:docs/clients.org][Clients]] — Xray, sing-box, macOS gateway, iCloud, Windows, and native service switches.
 - [[file:docs/troubleshooting.org][Troubleshooting]] — Logs, DNS, ports, and configuration checks.

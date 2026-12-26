@@ -1,0 +1,85 @@
+#+title: Gemini Web in Magpie
+
+* Sign in from a Mac
+
+The VPS runs Magpie without a browser. For Google sign-in, Magpie connects
+to a dedicated Chrome on the Mac over the Chrome DevTools Protocol (CDP).
+Once Magpie saves the account, ordinary Gemini Web requests go directly
+from the VPS to Google. The Mac can go offline while the session is valid.
+
+1. On the Mac, install Google Chrome and check that the SSH alias =bwg-cn2=
+   reaches the VPS. To use another alias, set =GEMINI_SSH_HOST=.
+2. From the repository root, run the following and keep the terminal open.
+
+   #+begin_src sh
+     make gemini-login
+   #+end_src
+
+3. Wait for =Forwarding Chrome to Magpie.= In Magpie, open *Gemini 网页版*
+   and select *在共享浏览器中登录 Google 账号*. Use the new tab Magpie opens.
+   The initial Chrome window has a separate session.
+4. Complete Google sign-in and any verification in that tab within eight
+   minutes. Keep it open until Magpie saves the account. Check the model
+   list and send a short test prompt.
+5. Press =Ctrl+C= in the terminal to stop SSH and remove the temporary
+   Chrome profile. Magpie keeps the saved session on the VPS.
+
+CDP grants control of the browser. Use only the dedicated profile and keep
+the debugging port on loopback. The [[file:services.org][VPS sidecar]] connects to a private SSH
+socket. Never share the debugger URL, cookies, or account files.
+
+* Shared browser and local sign-in
+
+In =gemini-web= 0.2.20, “local” means the machine running the plugin.
+The current [[file:../roles/server/files/compose.yml][Compose deployment]] sets =GEMINI_WEB_BROWSER_CDP= and uses the
+shared browser. Both modes save cookies in Magpie. The Google account
+determines the available models and quotas.
+
+| Behavior | Shared browser (this VPS) | Local browser |
+|---+---+---|
+| Manual sign-in | Isolated CDP tab | Dedicated window with debugging off |
+| After sign-in | Wait for Magpie to save the account | Quit the dedicated browser with =Cmd+Q= on macOS |
+| Browser state | In memory until Chrome exits | A persistent profile per account |
+| Browser renewal | Requires a reachable CDP endpoint | Plugin reopens the profile headlessly |
+| AI Studio credit check | Skipped | Can alert you to a monthly claim |
+
+Magpie's *签到* checks for a claim prompt. You redeem credits yourself in
+[[https://aistudio.google.com/billing][AI Studio]]. These credits apply to API usage. Check-in neither extends
+the web session nor increases its quota.
+
+* Recover after disconnecting
+
+During use, the plugin saves updated cookies and attempts a direct refresh
+when more than ten minutes have passed. Idle accounts have no scheduled
+refresh. A successful request after disconnecting only proves the session
+still works. Browser renewal may still be needed later.
+
+1. If Magpie reports an expired session, run =make gemini-login= again.
+   Wait for the forwarding message and retry a request. A failed renewal
+   can delay the next automatic attempt by 15 minutes to four hours.
+2. After Chrome restarts, the plugin can restore saved cookies into a fresh
+   isolated context and verify the account. If Google rejects the session
+   or requires verification, repeat the shared-browser sign-in above.
+3. Changing or removing =GEMINI_WEB_BROWSER_CDP= does not convert a saved
+   CDP account to a local profile. Switching modes requires a new sign-in.
+
+* If Google says the browser may be unsafe
+
+Chrome sets [[https://developer.mozilla.org/en-US/docs/Web/API/Navigator/webdriver][navigator.webdriver]]
+when launched with debugging port zero.
+The [[file:../scripts/gemini_login.py][login helper]] asks macOS for a free loopback port and passes that
+explicit nonzero port to Chrome. It uses =lsof= to check that the new
+Chrome process owns the listener, then compares the browser ID from
+=/json/version= locally and through Magpie before reporting readiness.
+
+On 2026-12-26, a local test page in Chrome 159 reported
+=navigator.webdriver= as false. The forwarded browser ID matched and
+manual Google sign-in succeeded. Google may still require verification
+or [[https://support.google.com/accounts/answer/7675428][reject a browser]].
+Long-term renewal after a restart remains unverified.
+
+* Upstream references
+
+- [[https://github.com/magpie-community/plugins/commit/ee4915f8142c48b075d4694b1d5c32cd6451e6c7][Gemini Web 0.2.20]]
+- [[https://github.com/magpie-community/plugins/pull/2632][Local sign-in without a DevTools connection]]
+- [[https://github.com/magpie-community/plugins/issues/2861][Remote sign-in and session recovery after disconnecting]]
