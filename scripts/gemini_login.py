@@ -14,6 +14,7 @@ import os
 import secrets
 import select
 import signal
+import socket
 import subprocess
 import tempfile
 import time
@@ -31,37 +32,53 @@ def ssh_host():
     return host
 
 
-def chrome_command(profile):
+def choose_port():
+    # Let the OS pick a port here. Passing zero to Chrome enables its automation flag.
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
+
+
+def chrome_command(profile, port):
     return [
         CHROME,
         "--user-data-dir=" + profile,
         "--remote-debugging-address=127.0.0.1",
-        "--remote-debugging-port=0",
+        "--remote-debugging-port=%d" % port,
         "--no-first-run",
         "--no-default-browser-check",
     ]
 
 
-def active_port(text):
-    lines = text.splitlines()
-    if len(lines) != 2 or not lines[0].strip().isdigit():
-        raise ValueError("active-port")
-    port = int(lines[0])
-    path = lines[1].strip()
-    ident = path[len("/devtools/browser/") :] if path.startswith("/devtools/browser/") else ""
-    if port < 1 or port > 65535 or len(ident) < 8 or not ident.replace("-", "").isalnum():
-        raise ValueError("active-port")
-    return port, path
+def owns_listener(pid, port):
+    # The bind above is released before launch. Never forward a competing listener.
+    result = subprocess.run(
+        ["/usr/sbin/lsof", "-nP", "-a", "-p", str(pid), "-iTCP:%d" % port, "-sTCP:LISTEN", "-Fn"],
+        stdout=subprocess.PIPE, text=True, timeout=3,
+    )
+    return result.returncode == 0 and "n127.0.0.1:%d" % port in result.stdout.splitlines()
 
 
-def same_browser(body, expected):
+def browser_url(body):
     if not isinstance(body, (bytes, bytearray)) or len(body) > LIMIT:
         raise ValueError("endpoint")
     try:
-        ws = json.loads(body)["webSocketDebuggerUrl"]
+        return json.loads(body)["webSocketDebuggerUrl"]
     except (json.JSONDecodeError, TypeError, KeyError, ValueError):
         raise ValueError("endpoint")
-    if not isinstance(ws, str) or ws != expected:
+
+
+def browser_path(body, port):
+    ws = browser_url(body)
+    prefix = "ws://127.0.0.1:%d/devtools/browser/" % port
+    ident = ws[len(prefix):] if isinstance(ws, str) and ws.startswith(prefix) else ""
+    if len(ident) < 8 or not ident.isascii() or not ident.replace("-", "").isalnum():
+        raise ValueError("endpoint")
+    return "/devtools/browser/" + ident
+
+
+def same_browser(body, expected):
+    if browser_url(body) != expected:
         raise SystemExit("debugging endpoint does not match this Chrome")
 
 
@@ -123,20 +140,17 @@ def read_until(proc, chrome, timeout=20):
     return buf.partition(MARKER)[0]
 
 
-def wait_browser(profile, chrome, timeout=20):
+def wait_browser(port, chrome, timeout=20):
     deadline = time.monotonic() + timeout
-    port_file = os.path.join(profile, "DevToolsActivePort")
     while time.monotonic() < deadline:
         if chrome.poll() is not None:
             raise SystemExit("Chrome exited before its debugging port was ready")
         try:
-            with open(port_file, encoding="utf-8") as handle:
-                port, path = active_port(handle.read())
-            same_browser(fetch_version(port), "ws://127.0.0.1:%d%s" % (port, path))
-        except (OSError, ValueError):
-            time.sleep(0.1)
-            continue
-        return port, path
+            if owns_listener(chrome.pid, port):
+                return browser_path(fetch_version(port), port)
+        except (OSError, http.client.HTTPException, ValueError, subprocess.TimeoutExpired):
+            pass
+        time.sleep(0.1)
     raise SystemExit("Chrome did not publish a matching debugging port")
 
 
@@ -173,14 +187,15 @@ def main():
         os.chmod(profile, 0o700)
         chrome = ssh = None
         try:
+            port = choose_port()
             chrome = subprocess.Popen(
-                chrome_command(profile),
+                chrome_command(profile, port),
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
                 start_new_session=True,
             )
-            port, path = wait_browser(profile, chrome)
+            path = wait_browser(port, chrome)
             ssh = subprocess.Popen(
                 [
                     "ssh", "-T", "-S", "none",

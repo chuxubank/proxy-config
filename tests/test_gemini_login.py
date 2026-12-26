@@ -7,6 +7,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 _PATH = Path(__file__).resolve().parents[1] / "scripts" / "gemini_login.py"
 _SPEC = importlib.util.spec_from_file_location("gemini_login", _PATH)
@@ -20,6 +21,8 @@ OTHER = "zzzzzzzz"
 
 
 class Alive:
+    pid = 4321
+
     def poll(self):
         return None
 
@@ -72,9 +75,44 @@ def _run(directory, name, tools):
 
 
 class GeminiLogin(unittest.TestCase):
+    def test_explicit_loopback_port(self):
+        port = mod.choose_port()
+        self.assertTrue(0 < port <= 65535)
+        args = mod.chrome_command("/private/profile", port)
+        self.assertIn("--user-data-dir=/private/profile", args)
+        self.assertIn("--remote-debugging-address=127.0.0.1", args)
+        self.assertIn("--remote-debugging-port=%d" % port, args)
+        self.assertNotIn("--remote-debugging-port=0", args)
+
+    def test_listener_must_match_process_and_address(self):
+        with patch.object(mod.subprocess, "run") as run:
+            run.return_value.returncode = 0
+            for name in ("*:43123", "127.0.0.1:4312", "127.0.0.1:431234"):
+                run.return_value.stdout = "p4321\nn" + name + "\n"
+                self.assertFalse(mod.owns_listener(4321, 43123))
+            run.return_value.stdout = "p4321\nn127.0.0.1:43123\n"
+            self.assertTrue(mod.owns_listener(4321, 43123))
+            args = run.call_args[0][0]
+            self.assertIn("-a", args)
+            self.assertEqual(args[args.index("-p") + 1], "4321")
+            run.return_value.returncode = 1
+            self.assertFalse(mod.owns_listener(4321, 43123))
+
+    def test_wait_for_own_listener_before_querying_chrome(self):
+        good = json.dumps({"webSocketDebuggerUrl": "ws://127.0.0.1:43123" + PATH_ID}).encode()
+        with patch.object(mod, "owns_listener", side_effect=[False, True, True]) as owns, \
+                patch.object(mod, "fetch_version", side_effect=[ConnectionRefusedError, good]) as fetch:
+            self.assertEqual(mod.wait_browser(43123, Alive()), PATH_ID)
+            owns.assert_called_with(Alive.pid, 43123)
+            self.assertEqual(owns.call_count, 3)
+            self.assertEqual(fetch.call_count, 2)
+            fetch.assert_called_with(43123)
+
     def test_endpoint_must_match_exactly(self):
-        port, path = mod.active_port("43123\n" + PATH_ID + "\n")
-        self.assertEqual((port, path), (43123, PATH_ID))
+        local = "ws://127.0.0.1:43123"
+        body = json.dumps({"webSocketDebuggerUrl": local + PATH_ID}).encode()
+        path = mod.browser_path(body, 43123)
+        self.assertEqual(path, PATH_ID)
         good = json.dumps({"webSocketDebuggerUrl": "ws://127.0.0.1:9222" + PATH_ID}).encode()
         mod.same_browser(good, "ws://127.0.0.1:9222" + path)
         for bad in (
@@ -91,9 +129,12 @@ class GeminiLogin(unittest.TestCase):
             with self.assertRaises(ValueError) as garbled:
                 mod.same_browser(bad_body, "ws://127.0.0.1:9222" + PATH_ID)
             self.assertNotIn(IDENT, str(garbled.exception))
-        for text in ("0\n" + PATH_ID, "nope\n" + PATH_ID, "43123\n/devtools/browser/*", "43123\n" + PATH_ID + "\nextra"):
+        for url in (
+            None, "ws://127.0.0.1:9222" + PATH_ID, "ws://localhost:43123" + PATH_ID,
+            local + "/devtools/page/" + IDENT, local + "/devtools/browser/*", local + PATH_ID + "?extra",
+        ):
             with self.assertRaises(ValueError):
-                mod.active_port(text)
+                mod.browser_path(json.dumps({"webSocketDebuggerUrl": url}).encode(), 43123)
 
     def test_socket_replace_lock_and_cleanup(self):
         with tempfile.TemporaryDirectory(prefix="gemini-sock-", dir="/tmp") as directory:
