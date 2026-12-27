@@ -196,6 +196,12 @@ The profile is exported to the sing-box iCloud container at
 =iCloud Drive/sing-box/sing-box.json=. The iCloud profile omits host-local logs,
 the loopback API/dashboard, and site-local outbounds.
 
+On the networks in =sing_box_home_wifi_ssids=, the iCloud and Android profiles
+send traffic direct and leave proxying to the side router. While the ASUS router
+is in direct mode, proxied sites are unreachable from these devices at home. The
+app needs location permission to read the Wi-Fi name; without it the profile
+keeps using its own proxy.
+
 * Windows profile
 
 #+begin_src sh :results output silent

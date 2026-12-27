@@ -126,6 +126,12 @@
         "outbound": "ts-ep"
       },
 {% endif %}
+{% if mobile and sing_box_home_wifi_ssids %}
+      {
+        "wifi_ssid": {{ sing_box_home_wifi_ssids | to_json }},
+        "outbound": "direct"
+      },
+{% endif %}
       {
         "type": "logical",
         "mode": "or",
@@ -250,6 +256,8 @@
       "auto_redirect": true,
       "stack": "system",
       "include_interface": ["br-lan"],
+{# LAN clients running their own proxy already encrypt this traffic. #}
+      "route_exclude_address": ["{{ xray_env.ADDRESS }}/32"],
       "route_exclude_address_set": ["geoip-cn"],
 {% elif mobile %}
       "address": ["172.18.0.1/30"],

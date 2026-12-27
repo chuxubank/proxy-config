@@ -17,6 +17,7 @@
     sing_box_tailscale_relay_server_port: 40000
     sing_box_tailscale_relay_static_endpoints:
       - 203.0.113.15:40000
+    sing_box_home_wifi_ssids: [Home WiFi]
     sing_box_invalley_server: proxy.example.test
     sing_box_invalley_uuid: 00000000-0000-4000-8000-000000000001
     sing_box_invalley_ws_path: /ray/ci-test
@@ -234,6 +235,7 @@
             item.route.rules
             | selectattr('outbound', 'defined')
             | selectattr('outbound', 'equalto', 'direct')
+            | selectattr('rules', 'defined')
             | map(attribute='rules')
             | flatten
             | selectattr('domain_suffix', 'defined')
