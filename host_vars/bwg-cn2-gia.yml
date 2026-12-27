@@ -1,5 +1,6 @@
 # Keep only the proxy path on this VPS. Monitoring, RSS, and asspp are disabled.
-# Gemini web sign-in uses this Mac's Chrome through make gemini-login.
+# Manual sign-in uses the Mac. Browser renewal can run on the VPS.
+magpie_cdp_renewal: true
 proxy_services:
   - caddy
   - xray
