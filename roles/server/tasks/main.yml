@@ -58,8 +58,9 @@
   diff: false
   when: "'caddy' in proxy_services"
 
-- name: Prepare Magpie CDP socket path and retire legacy SSH settings
+- name: Prepare Magpie CDP sockets and browser renewal
   ansible.builtin.import_tasks: magpie_cdp.yml
+  tags: [magpie_cdp]
 
 - name: Render Compose environment
   ansible.builtin.template:

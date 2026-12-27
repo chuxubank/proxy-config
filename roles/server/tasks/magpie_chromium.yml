@@ -1,0 +1,67 @@
+---
+- name: Enable socket-activated Chromium for Gemini Web
+  when: magpie_chromium_enabled
+  block:
+    - name: Install Chromium with its sandbox
+      ansible.builtin.apt:
+        name: [chromium, chromium-sandbox]
+        state: present
+        install_recommends: false
+        cache_valid_time: 86400
+
+    - name: Ensure the local helper directory exists
+      ansible.builtin.file:
+        path: /usr/local/libexec
+        state: directory
+        mode: "0755"
+      register: magpie_chromium_dir
+
+    - name: Install the Chromium launcher
+      ansible.builtin.copy:
+        src: magpie-cdp/launch.sh
+        dest: /usr/local/libexec/magpie-chromium
+        mode: "0755"
+        validate: /bin/sh -n %s
+      when: not ansible_check_mode or magpie_chromium_dir is not changed
+
+    - name: Install Chromium activation units
+      ansible.builtin.copy:
+        src: "magpie-cdp/magpie-chromium.{{ item }}"
+        dest: "/etc/systemd/system/magpie-chromium.{{ item }}"
+        mode: "0644"
+      loop: [service, socket]
+      register: magpie_chromium_units
+
+    - name: Listen for renewal requests without starting Chromium
+      ansible.builtin.systemd_service:
+        name: magpie-chromium.socket
+        daemon_reload: "{{ magpie_chromium_units is changed }}"
+        enabled: true
+        state: "{{ 'restarted' if magpie_chromium_units is changed else 'started' }}"
+      when: not ansible_check_mode
+
+- name: Retire the renewal socket when the feature is disabled
+  when: not magpie_chromium_enabled
+  block:
+    - name: Check for managed Chromium socket
+      ansible.builtin.stat:
+        path: /etc/systemd/system/magpie-chromium.socket
+      register: magpie_chromium_socket
+
+    - name: Disable the socket and stop its dependent browser
+      ansible.builtin.systemd_service:
+        name: magpie-chromium.socket
+        enabled: false
+        state: stopped
+      when: magpie_chromium_socket.stat.exists
+
+    - name: Remove the managed units and launcher
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - /etc/systemd/system/magpie-chromium.socket
+        - /etc/systemd/system/magpie-chromium.service
+        - /usr/local/libexec/magpie-chromium
+      when: magpie_chromium_socket.stat.exists
+      notify: Reload systemd after removing Chromium units

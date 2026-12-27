@@ -30,6 +30,12 @@
     - "'magpie_cdp' not in proxy_services"
     - inventory_hostname != 'localhost'
 
+- name: Manage on-demand browser renewal on the CDP host
+  ansible.builtin.import_tasks: magpie_chromium.yml
+  vars:
+    magpie_chromium_enabled: "{{ 'magpie_cdp' in proxy_services and magpie_cdp_renewal | bool }}"
+  when: inventory_hostname != 'localhost'
+
 - name: Stat legacy Gemini CDP sshd drop-in
   ansible.builtin.stat:
     path: /etc/ssh/sshd_config.d/99-gemini-cdp.conf
@@ -62,4 +68,3 @@
     - inventory_hostname != 'localhost'
     - not ansible_check_mode
     - legacy_gemini_cdp_sshd_removed is changed
-

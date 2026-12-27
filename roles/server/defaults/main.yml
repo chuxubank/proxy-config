@@ -9,6 +9,8 @@ proxy_services: [caddy, xray, warp, prometheus, grafana]
 
 # Set true on a host to refuse subscription sign-in.
 magpie_no_accounts: false
+# Allow the CDP sidecar to wake an isolated Debian Chromium when SSH is offline.
+magpie_cdp_renewal: false
 # stable follows the weekly channel; every follows each release.
 magpie_update_channel: stable
 # Gateway mode hides request bodies until this is saved on.

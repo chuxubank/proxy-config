@@ -1,0 +1,22 @@
+[Unit]
+Description=On-demand Chromium for Magpie Gemini Web renewal
+Requires=magpie-chromium.socket
+After=magpie-chromium.socket
+
+[Service]
+DynamicUser=yes
+RuntimeDirectory=magpie-chromium
+RuntimeDirectoryMode=0700
+Environment=HOME=/run/magpie-chromium
+ExecStart=/bin/sh /usr/local/libexec/magpie-chromium
+UMask=0077
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectHome=yes
+ProtectSystem=strict
+NoNewPrivileges=yes
+MemoryMax=448M
+MemorySwapMax=128M
+TasksMax=160
+LimitCORE=0
+TimeoutStopSec=5s

@@ -157,7 +157,7 @@ services:
       - magpie_config:/config
     logging: *default-logging
 
-  # Shares Magpie's network namespace. Host forwards Chrome CDP to /run/magpie-cdp/chrome.sock.
+  # Prefer the operator's SSH forward. A private systemd socket handles unattended renewal.
   magpie_cdp:
     profiles: [magpie_cdp]
     container_name: magpie_cdp
@@ -168,9 +168,10 @@ services:
       - magpie
     volumes:
       - /run/magpie-cdp:/cdp:ro
+      - ./magpie-cdp:/opt/magpie-cdp:ro
     command:
       - TCP-LISTEN:9222,bind=127.0.0.1,reuseaddr,fork
-      - UNIX-CONNECT:/cdp/chrome.sock
+      - EXEC:/bin/sh /opt/magpie-cdp/connect.sh
     logging: *default-logging
 
 volumes:

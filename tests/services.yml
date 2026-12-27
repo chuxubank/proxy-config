@@ -192,14 +192,31 @@
           - "magpie_cdp_svc.ports | default([]) | length == 0"
           - "magpie_cdp_svc.network_mode == 'service:magpie'"
           - "magpie_cdp_svc.image is search('^alpine/socat@sha256:')"
-          - "magpie_cdp_svc.volumes == ['/run/magpie-cdp:/cdp:ro']"
+          - "magpie_cdp_svc.volumes == ['/run/magpie-cdp:/cdp:ro', './magpie-cdp:/opt/magpie-cdp:ro']"
           - "magpie_cdp_svc.command[0] == 'TCP-LISTEN:9222,bind=127.0.0.1,reuseaddr,fork'"
-          - "magpie_cdp_svc.command[1] == 'UNIX-CONNECT:/cdp/chrome.sock'"
+          - "magpie_cdp_svc.command[1] == 'EXEC:/bin/sh /opt/magpie-cdp/connect.sh'"
           - "'9222:9222' not in compose"
           - "'gemini_browser' not in caddy"
           - prometheus.scrape_configs[0].static_configs[0].targets == ['caddy:9180']
           - xray.outbounds | selectattr('tag', 'equalto', 'warp') | list | length == 0
           - xray.routing.rules[1].outboundTag == 'direct'
+
+    - name: Keep browser renewal private, sandboxed and idle by default
+      vars:
+        service: "{{ lookup('file', render_dir ~ '/magpie-cdp/magpie-chromium.service') }}"
+        listener: "{{ lookup('file', render_dir ~ '/magpie-cdp/magpie-chromium.socket') }}"
+        launcher: "{{ lookup('file', render_dir ~ '/magpie-cdp/launch.sh') }}"
+      ansible.builtin.assert:
+        that:
+          - "'ListenStream=/run/magpie-cdp/renew.sock' in listener"
+          - "'SocketMode=0600' in listener"
+          - "'DynamicUser=yes' in service"
+          - "'RuntimeDirectoryMode=0700' in service"
+          - "'MemoryMax=448M' in service"
+          - "'MemorySwapMax=128M' in service"
+          - "'--no-sandbox' not in launcher"
+          - "'--remote-debugging-address=127.0.0.1' in launcher"
+          - "'--exit-idle-time=60s' in launcher"
 
     - name: Detect Docker Compose when COMPOSE_BINARY is unset
       ansible.builtin.command:

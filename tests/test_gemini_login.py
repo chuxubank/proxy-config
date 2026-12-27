@@ -1,3 +1,4 @@
+import fcntl
 import importlib.util
 import json
 import os
@@ -10,6 +11,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 _PATH = Path(__file__).resolve().parents[1] / "scripts" / "gemini_login.py"
+_CDP = _PATH.parents[1] / "roles" / "server" / "files" / "magpie-cdp"
 _SPEC = importlib.util.spec_from_file_location("gemini_login", _PATH)
 assert _SPEC is not None and _SPEC.loader is not None
 mod = importlib.util.module_from_spec(_SPEC)
@@ -37,8 +39,9 @@ def _exe(path, text):
 def _tools(directory):
     flock = r"""#!/usr/bin/env python3
 import fcntl, sys
+kind = fcntl.LOCK_SH if "-s" in sys.argv else fcntl.LOCK_EX
 try:
-    fcntl.flock(int(sys.argv[2]), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    fcntl.flock(int(sys.argv[-1]), kind | fcntl.LOCK_NB)
 except OSError:
     raise SystemExit(1)
 """
@@ -75,6 +78,28 @@ def _run(directory, name, tools):
 
 
 class GeminiLogin(unittest.TestCase):
+    def test_renewal_socket_unless_ssh_owns_the_directory(self):
+        with tempfile.TemporaryDirectory(prefix="cdp-", dir="/tmp") as directory:
+            script = (_CDP / "connect.sh").read_text().replace("/cdp", directory)
+            _tools(directory)
+            _exe(directory + "/socat", '#!/bin/sh\necho "$2"\n')
+
+            def check(name):
+                env = dict(os.environ, PATH=directory + os.pathsep + os.environ["PATH"])
+                result = subprocess.check_output(["sh", "-c", script], env=env, text=True)
+                self.assertEqual(result.strip(), "UNIX-CONNECT:" + directory + "/" + name)
+
+            check("renew.sock")
+            with _sock(directory + "/chrome.sock"):
+                check("renew.sock")  # Abandoned socket, no SSH lock.
+                fd = os.open(directory, os.O_RDONLY)
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_EX)
+                    check("chrome.sock")
+                finally:
+                    os.close(fd)
+                check("renew.sock")
+
     def test_explicit_loopback_port(self):
         port = mod.choose_port()
         self.assertTrue(0 < port <= 65535)

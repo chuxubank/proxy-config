@@ -1,0 +1,12 @@
+[Unit]
+Description=Private Magpie Chromium renewal socket
+After=systemd-tmpfiles-setup.service
+
+[Socket]
+ListenStream=/run/magpie-cdp/renew.sock
+DirectoryMode=0700
+SocketMode=0600
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target
