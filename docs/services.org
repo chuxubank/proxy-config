@@ -19,7 +19,7 @@ the desired state; apply the deployment to update the running VPS.
 | =xray= | Xray proxy server | =caddy= | =bwg-cn2-gia= |
 | =warp= | WARP SOCKS5 outbound | — | =bwg-cn2-gia= |
 | =magpie= | Model gateway for OpenAI, Anthropic, and Gemini | — | =bwg-cn2-gia= |
-| =magpie_cdp= | Gemini CDP socat sidecar for Magpie | =magpie= | =bwg-cn2-gia= |
+| =magpie_cdp= | Routes Gemini CDP to the Mac or on-demand Chromium | =magpie= | =bwg-cn2-gia= |
 | =prometheus= | Metrics collection and time-series storage | — | Disabled |
 | =grafana= | Monitoring dashboards | =prometheus= | Disabled |
 | =freshrss= | RSS reader | — | Disabled |
@@ -34,12 +34,17 @@ host. The image has no Chrome. Gemini web sign-in uses local Chrome on the
 operator Mac, a host Unix socket at =/run/magpie-cdp/chrome.sock=, and the
 =magpie_cdp= sidecar (=alpine/socat=, profile =magpie_cdp=). The sidecar shares
 Magpie's network namespace (=network_mode: service:magpie=), listens on
-=127.0.0.1:9222= there, and connects to the forwarded socket on the host.
+=127.0.0.1:9222= there, and chooses the host socket for each connection.
 =GEMINI_WEB_BROWSER_CDP= is =http://127.0.0.1:9222=. Nothing publishes CDP on
 a public port. Each deploy creates =/run/magpie-cdp= (mode 0700, root) before
 Compose and installs =systemd-tmpfiles= so the directory exists after reboot.
-Disabling =magpie_cdp= drops that tmpfiles snippet only. It does not delete
-=/run/magpie-cdp=. A prior deploy that set =GatewayPorts clientspecified= in
+With =magpie_cdp_renewal: true=, the Debian host also listens on
+=/run/magpie-cdp/renew.sock=. The sidecar prefers =chrome.sock= while SSH
+holds the directory lock. Otherwise it uses =renew.sock=, which activates
+an isolated Chromium on demand. Disabling renewal removes the systemd
+units and launcher while keeping the installed packages. Disabling
+=magpie_cdp= also removes the tmpfiles rule and leaves the directory intact.
+A prior deploy that set =GatewayPorts clientspecified= in
 =/etc/ssh/sshd_config.d/99-gemini-cdp.conf= is cleaned up when that file still
 matches the old managed snippet. sshd is reloaded only on removal. No new sshd
 settings are added for CDP.

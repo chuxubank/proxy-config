@@ -2,10 +2,10 @@
 
 * Sign in from a Mac
 
-The VPS runs Magpie without a browser. For Google sign-in, Magpie connects
+The Magpie container has no bundled browser. For Google sign-in, Magpie connects
 to a dedicated Chrome on the Mac over the Chrome DevTools Protocol (CDP).
 Once Magpie saves the account, ordinary Gemini Web requests go directly
-from the VPS to Google. The Mac can go offline while the session is valid.
+from the VPS to Google. The VPS can also start its own browser for renewal.
 
 1. On the Mac, install Google Chrome and check that the SSH alias =bwg-cn2=
    reaches the VPS. To use another alias, set =GEMINI_SSH_HOST=.
@@ -22,7 +22,8 @@ from the VPS to Google. The Mac can go offline while the session is valid.
    minutes. Keep it open until Magpie saves the account. Check the model
    list and send a short test prompt.
 5. Press =Ctrl+C= in the terminal to stop SSH and remove the temporary
-   Chrome profile. Magpie keeps the saved session on the VPS.
+   Chrome profile. Magpie keeps the saved session on the VPS. The Mac
+   can now shut down.
 
 CDP grants control of the browser. Use only the dedicated profile and keep
 the debugging port on loopback. The [[file:services.org][VPS sidecar]] connects to a private SSH
@@ -40,28 +41,48 @@ determines the available models and quotas.
 | Manual sign-in | Isolated CDP tab | Dedicated window with debugging off |
 | After sign-in | Wait for Magpie to save the account | Quit the dedicated browser with =Cmd+Q= on macOS |
 | Browser state | In memory until Chrome exits | A persistent profile per account |
-| Browser renewal | Requires a reachable CDP endpoint | Plugin reopens the profile headlessly |
+| Browser renewal | Mac over SSH or on-demand VPS Chromium | Plugin reopens the profile headlessly |
 | AI Studio credit check | Skipped | Can alert you to a monthly claim |
 
 Magpie's *签到* checks for a claim prompt. You redeem credits yourself in
 [[https://aistudio.google.com/billing][AI Studio]]. These credits apply to API usage. Check-in neither extends
 the web session nor increases its quota.
 
-* Recover after disconnecting
+* Renewal while the Mac is offline
+
+The [[file:../host_vars/bwg-cn2-gia.yml][VPS]] opts in with =magpie_cdp_renewal: true= and the =magpie_cdp=
+service. The server role installs Debian Chromium and enables only the
+=magpie-chromium.socket= listener at boot. A running =make gemini-login=
+session takes priority for new connections, even during a VPS browser run.
+
+With SSH disconnected, the next CDP connection starts Chromium under
+a temporary systemd user. The plugin can restore the saved session in
+an isolated context and verify the account with Google. The socket proxy
+exits after 60 seconds with no open connections. systemd stops the browser
+and removes its private profile. The service limits memory to 448 MiB and
+swap to 128 MiB.
 
 During use, the plugin saves updated cookies and attempts a direct refresh
 when more than ten minutes have passed. Idle accounts have no scheduled
 refresh. A successful request after disconnecting only proves the session
 still works. Browser renewal may still be needed later.
 
-1. If Magpie reports an expired session, run =make gemini-login= again.
-   Wait for the forwarding message and retry a request. A failed renewal
-   can delay the next automatic attempt by 15 minutes to four hours.
-2. After Chrome restarts, the plugin can restore saved cookies into a fresh
-   isolated context and verify the account. If Google rejects the session
-   or requires verification, repeat the shared-browser sign-in above.
-3. Changing or removing =GEMINI_WEB_BROWSER_CDP= does not convert a saved
-   CDP account to a local profile. Switching modes requires a new sign-in.
+* If only Auto appears
+
+1. Fetch models in the running Magpie web UI for *Gemini 网页版*. A stale
+   model list can survive a successful sign-in. Check the gateway list too.
+2. On the VPS, check =systemctl is-active magpie-chromium.socket= and
+   =journalctl -u magpie-chromium.service --since today=. An inactive
+   service is normal when idle. Failed renewals back off for 15 minutes
+   to four hours.
+3. If Google rejects the saved session or asks for verification, run
+   =make gemini-login= on the Mac first. On the account row, open
+   *⋯ → 重新登录* and choose *在共享浏览器中登录 Google 账号*. Without the SSH
+   forward, the login page would open on the headless VPS.
+
+Google can bind a session to a device. A successful connection to Chromium
+does not guarantee that Google will accept a restored session. Changing
+=GEMINI_WEB_BROWSER_CDP= does not convert a CDP account to a local profile.
 
 * If Google says the browser may be unsafe
 
@@ -76,7 +97,6 @@ On 2026-12-26, a local test page in Chrome 159 reported
 =navigator.webdriver= as false. The forwarded browser ID matched and
 manual Google sign-in succeeded. Google may still require verification
 or [[https://support.google.com/accounts/answer/7675428][reject a browser]].
-Long-term renewal after a restart remains unverified.
 
 * Upstream references
 
