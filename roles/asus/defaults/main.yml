@@ -3,5 +3,8 @@ asus_action: status
 asus_failover_clients: [lan]
 asus_failover_interval: 5
 asus_failover_threshold: 3
+# Tailscale source port that skips OpenWrt, which rejects STUN. Keep it equal to
+# sing_box_tailscale_listen_port in roles/sing-box_client.
+asus_failover_bypass_udp_port: 41641
 asus_failover_gateway: "{{ lookup('community.general.passwordstore', openwrt_pass_path, subkey='ip') }}"
 openwrt_pass_path: Network/Home/OpenWrt/ssh

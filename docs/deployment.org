@@ -132,6 +132,9 @@ Enable JFFS custom scripts on Merlin first. ASUS remains the DHCP server and
 IPv4 gateway on =br0=. The watchdog reads the OpenWrt LAN address from the
 =ip= field of =Network/Home/OpenWrt/ssh=. It keeps existing DNS settings,
 IPv6, local destinations and both routers' own traffic out of client policy.
+UDP from source port =asus_failover_bypass_udp_port= (41641) also skips OpenWrt,
+so Tailscale can use STUN and reach peers directly. It must match
+=sing_box_tailscale_listen_port=.
 It needs no Entware or running Ansible controller.
 
 #+begin_src sh :results output silent

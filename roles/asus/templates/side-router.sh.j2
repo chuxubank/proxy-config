@@ -85,6 +85,8 @@ install_rules() {
         172.16.0.0/12 192.168.0.0/16 224.0.0.0/3; do
         fw -A "$chain" -d "$net" -j RETURN || return 1
     done
+    # Tailscale needs STUN and a direct path to its peers.
+    fw -A "$chain" -p udp --sport {{ asus_failover_bypass_udp_port | int }} -j RETURN || return 1
     # Preserve replies to WAN port forwards. Merlin 386 misclassifies new outgoing SYNs with --ctdir.
     fw -A "$chain" -m conntrack --ctstate DNAT -j RETURN || return 1
     fw -A "$chain" -j MARK --set-xmark "$mark" || return 1

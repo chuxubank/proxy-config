@@ -15,6 +15,7 @@
       - asus_failover_gateway not in asus_failover_clients and asus_lan_host not in asus_failover_clients
       - asus_failover_interval | string is match('^([1-9]|[1-5][0-9]|60)$')
       - asus_failover_threshold | string is match('^([1-9]|[1-5][0-9]|60)$')
+      - asus_failover_bypass_udp_port | int > 0 and asus_failover_bypass_udp_port | int < 65536
     quiet: true
   when: asus_action == 'enable'
 

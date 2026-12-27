@@ -17,6 +17,7 @@
     sing_box_tailscale_relay_server_port: 40000
     sing_box_tailscale_relay_static_endpoints:
       - 203.0.113.15:40000
+    sing_box_tailscale_listen_port: 41641
     sing_box_home_wifi_ssids: [Home WiFi]
     sing_box_invalley_server: proxy.example.test
     sing_box_invalley_uuid: 00000000-0000-4000-8000-000000000001
@@ -461,6 +462,7 @@
         that:
           - tailscale_endpoint.type == "tailscale"
           - tailscale_endpoint.auth_key == sing_box_tailscale_auth_token
+          - tailscale_endpoint.listen_port == sing_box_tailscale_listen_port
           - tailscale_endpoint.accept_routes | bool
           - tailscale_endpoint.exit_node_allow_lan_access | bool
           - tailscale_endpoint.advertise_exit_node | bool
@@ -537,6 +539,7 @@
           - tailscale_endpoint.advertise_tags is not defined
           - tailscale_endpoint.ssh_server is not defined
           - tailscale_endpoint.advertise_exit_node is not defined
+          - tailscale_endpoint.listen_port is not defined
           - tailscale_endpoint.accept_routes is not defined
           - tailscale_endpoint.exit_node_allow_lan_access is not defined
           - sing_box_ci_openwrt_override.endpoints | length == 1
