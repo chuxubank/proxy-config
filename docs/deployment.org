@@ -5,6 +5,8 @@
 - =local.yml= runs the workstation sing-box client. It uses only =inventory.yml=.
 - =openwrt.yml= runs the OpenWrt guest play. It uses the static inventory plus
   =inventory.proxmox.yml=.
+- =asus.yml= reads ASUS Merlin status and manages side-router failover for the
+  LAN. It uses only =inventory.yml=.
 - =pve.yml= runs the Proxmox play. It uses only =inventory.yml=.
 - =server.yml= runs only the =vps_group= play.
 - =arch.yml= bootstraps Arch Linux and CachyOS hosts with the =arch_bootstrap=
@@ -31,6 +33,9 @@ certificates, generated profiles, or runtime logs.
   make cleanup       # explicitly remove unused images and APT downloads
   make pve           # apply the Proxmox play
   make openwrt       # apply the OpenWrt play
+  make asus-status   # read-only main-router status over LAN SSH
+  make asus-failover # LAN IPv4 via the side router (default whole /24)
+  make asus-direct   # persistent rollback to direct IPv4
   make arch          # bootstrap an Arch Linux or CachyOS host (LIMIT=<host>)
   make lint          # run ansible-lint (production profile)
   make test          # run all local validation
@@ -47,7 +52,7 @@ All targets accept =LIMIT=, =TAGS=, =SKIP_TAGS=, and =EXTRA= where applicable.
   make diff PLAYBOOK=server.yml EXTRA="--ask-vault-pass"
 #+end_src
 
-The VPS, workstation and PVE Make targets use the static inventory. Only
+The VPS, workstation, PVE, and ASUS Make targets use the static inventory. Only
 OpenWrt guest operations need Proxmox discovery. =pull= and =reload= select
 their own task tags. The OpenWrt apply targets pass =TAGS= and =SKIP_TAGS=
 through to Ansible.
@@ -116,6 +121,42 @@ its address as gateway and DNS while the main router remains the primary router.
 the WAN, =make openwrt-wan= uses the =ddns= subkey of =Network/Home/ASUS= on TCP
 8022. That port is the ASUS forward, not the address written into the LAN
 configuration.
+
+* ASUS Merlin
+
+=make asus-status= uses LAN SSH to report firmware, DHCP, JFFS hooks, routing
+and watchdog state. Verify the router host key before the first run. Use the
+=username= and =port= fields and first line of =pass Network/Home/ASUS=.
+
+Enable JFFS custom scripts on Merlin first. ASUS remains the DHCP server and
+IPv4 gateway on =br0=. The watchdog reads the OpenWrt LAN address from the
+=ip= field of =Network/Home/OpenWrt/ssh=. It keeps existing DNS settings,
+IPv6, local destinations and both routers' own traffic out of client policy.
+It needs no Entware or running Ansible controller.
+
+#+begin_src sh :results output silent
+  make asus-status
+  make asus-failover EXTRA="--check --diff"
+  # Test with one client that uses ASUS as its gateway.
+  make asus-failover EXTRA="-e '{\"asus_failover_clients\":[\"192.168.50.10\"]}'"
+  # Enable the entire LAN /24 (the default).
+  make asus-failover
+  # Stop the watchdog and remove its policy and startup entry.
+  make asus-direct
+#+end_src
+
+=asus_failover_clients= accepts =["lan"]= or a list of LAN IPv4 addresses.
+Reserve addresses used for individual devices. The watchdog starts in direct
+mode and checks OpenWrt DNS and an HTTPS 204 response through OpenWrt. Three
+consecutive successes enable forwarding. Three misses restore direct access
+for new connections, including traffic that normally uses the proxy. Existing
+sessions may need to reconnect. Checks run five seconds apart plus probe time.
+The kernel expires the client set if the watchdog stops renewing it.
+
+The role reserves routing table 198, priorities 11897 and 11898, mark bit
+=0x4000000=, the =ASUS_SIDE= firewall chain and cron job, and the
+=asus_side_clients= IP set. It appends a managed line to =services-start=.
+Use =make asus-direct= before repurposing these resources.
 
 * MCP
 

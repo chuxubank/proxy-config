@@ -1,0 +1,199 @@
+#!/bin/sh
+# Managed by Ansible: ASUS side router
+export PATH=/usr/sbin:/sbin:/bin:/usr/bin
+umask 077
+self=/jffs/scripts/side-router
+run=/tmp/asus-side-router
+router={{ asus_lan_host | quote }}
+gateway={{ asus_failover_gateway | quote }}
+lan=${router%.*}.0/24
+clients={% if asus_failover_clients == ['lan'] %}"$lan"{% else %}{{ asus_failover_clients | join(' ') | quote }}{% endif %}
+
+interval={{ asus_failover_interval | int }}
+threshold={{ asus_failover_threshold | int }}
+lease=$(( (interval + 6) * threshold + 3 ))
+bridge=br0
+table=198
+mark=0x4000000/0x4000000
+chain=ASUS_SIDE
+pool=asus_side_clients
+probe=142.250.72.196
+
+log() { logger -t side-router "$*"; }
+fail() { echo "$*" >&2; exit 1; }
+active() {
+    [ -s "$run/pid" ] || return 1
+    pid=$(cat "$run/pid")
+    case "$pid" in ''|*[!0-9]*) return 1;; esac
+    [ -r "/proc/$pid/cmdline" ] && tr '\000' ' ' < "/proc/$pid/cmdline" | grep -Fq "$self monitor"
+}
+
+# Router-originated probes must keep using the side path even in direct mode.
+probe_rule() { ip rule "$1" pref 11897 from "$router" to "$probe" iif lo lookup "$table"; }
+client_rule() { ip rule "$1" pref 11898 iif "$bridge" fwmark "$mark" lookup "$table"; }
+route() { ip route "$1" default via "$gateway" dev "$bridge" table "$table"; }
+fw() { iptables -t mangle "$@"; }
+jump() { fw "$1" PREROUTING -i "$bridge" -m set --match-set "$pool" src -j "$chain"; }
+# A redirect cached by a client would outlive a failover.
+redirect() {
+    fw "$1" OUTPUT -o "$bridge" -p icmp --icmp-type redirect -m set --match-set "$pool" dst -j DROP
+}
+
+check() {
+    [ "$(nvram get lan_ipaddr)" = "$router" ] && [ "$(nvram get lan_ifname)" = "$bridge" ] &&
+        [ "$(nvram get lan_netmask)" = 255.255.255.0 ] || fail 'Expected the configured ASUS /24 on br0'
+    [ "$(nvram get jffs2_scripts)" = 1 ] || fail 'JFFS custom scripts are disabled'
+    for cmd in ip iptables ipset nslookup curl flock nohup awk logger cru; do
+        type "$cmd" >/dev/null 2>&1 || fail "Missing $cmd"
+    done
+    if cru l | grep -F '#ASUS_SIDE#' | grep -Fvq "$self start"; then
+        fail 'Cron entry ASUS_SIDE in use'
+    fi
+    if [ ! -e "$run/owned" ]; then
+        [ -z "$(ip route show table "$table")" ] || fail 'Table 198 in use'
+        ip rule show | grep -Eq '^1189[78]:|lookup 198$' && fail 'Policy rule conflict'
+        fw -S "$chain" >/dev/null 2>&1 && fail 'Firewall chain in use'
+        ipset list "$pool" >/dev/null 2>&1 && fail 'Client set in use'
+    fi
+    return 0
+}
+
+cleanup() {
+    [ -e "$run/owned" ] || return 0
+    ipset flush "$pool" 2>/dev/null
+    jump -D 2>/dev/null
+    redirect -D 2>/dev/null
+    fw -F "$chain" 2>/dev/null
+    fw -X "$chain" 2>/dev/null
+    ipset destroy "$pool" 2>/dev/null
+    client_rule del 2>/dev/null
+    probe_rule del 2>/dev/null
+    route del 2>/dev/null
+    ip route flush cache
+    rm -f "$run/owned" "$run/state" "$run/dns"
+}
+
+install_rules() {
+    : > "$run/owned"
+    route add && probe_rule add && client_rule add || return 1
+    ipset create "$pool" hash:net timeout "$lease" || return 1
+    fw -N "$chain" || return 1
+    fw -A "$chain" -s "$gateway" -j RETURN || return 1
+    fw -A "$chain" -s "$router" -j RETURN || return 1
+    fw -A "$chain" -m addrtype --dst-type LOCAL -j RETURN || return 1
+    for net in 0.0.0.0/8 10.0.0.0/8 100.64.0.0/10 127.0.0.0/8 169.254.0.0/16 \
+        172.16.0.0/12 192.168.0.0/16 224.0.0.0/3; do
+        fw -A "$chain" -d "$net" -j RETURN || return 1
+    done
+    # Preserve replies to WAN port forwards. Merlin 386 misclassifies new outgoing SYNs with --ctdir.
+    fw -A "$chain" -m conntrack --ctstate DNAT -j RETURN || return 1
+    fw -A "$chain" -j MARK --set-xmark "$mark" || return 1
+    redirect -I && jump -I && ip route flush cache
+}
+
+# Check the path before connecting so a missing policy cannot pass over the WAN.
+healthy() {
+    ip route get "$probe" from "$router" | grep -Fq "via $gateway dev $bridge" || return 1
+    nslookup example.com "$gateway" > "$run/dns" 2>/dev/null 9>&- &
+    dns_pid=$!
+    code=$(curl -q -4 -s --noproxy '*' --interface "$router" --max-time 4 \
+        --resolve "www.google.com:443:$probe" -o /dev/null -w '%{http_code}' https://www.google.com/generate_204)
+    if kill -0 "$dns_pid" 2>/dev/null; then
+        sleep 1
+        kill "$dns_pid" 2>/dev/null
+    fi
+    wait "$dns_pid" && [ "$code" = 204 ] && grep -q '^Name:' "$run/dns" || return 1
+    # Do not feed forwarded packets back to the gateway even if it loses its masquerade rule.
+    neighbor=$(awk -v gw="$gateway" '$1 == gw && $3 == "0x2" { print $4; exit }' /proc/net/arp)
+    [ -n "$neighbor" ] || return 1
+    if [ "$neighbor" != "$trusted_mac" ]; then
+        fw -I "$chain" -m mac --mac-source "$neighbor" -j RETURN || return 1
+        trusted_mac=$neighbor
+    fi
+}
+
+monitor() {
+    trap '' HUP
+    exec 9> "$run/lock"
+    flock -n 9 || exit 0
+    echo $$ > "$run/pid"
+    trap 'exit 0' TERM INT
+    trap 'cleanup; rm -f "$run/pid"' EXIT
+    cleanup
+    install_rules || fail 'Cannot install side-router rules'
+    trusted_mac=
+    state=direct
+    count=0
+    echo "$state" > "$run/state"
+    while :; do
+        # Merlin recreates its firewall on WAN events. Rebuild from direct mode.
+        if ! jump -C 2>/dev/null || ! redirect -C 2>/dev/null ||
+            [ "$(ip rule show | grep -c '^1189[78]:.*lookup 198')" != 2 ] ||
+            ! ip route show table "$table" | grep -Fq "default via $gateway dev $bridge"; then
+            cleanup
+            install_rules || fail 'Cannot restore side-router rules'
+            trusted_mac=
+            state=direct
+            count=0
+            echo "$state" > "$run/state"
+        fi
+        if healthy; then target=proxy; else target=direct; fi
+        if [ "$target" = "$state" ]; then count=0; else count=$((count + 1)); fi
+        if [ "$count" -ge "$threshold" ]; then
+            if [ "$target" = direct ]; then ipset flush "$pool" || exit 1; fi
+            state=$target
+            count=0
+            echo "$state" > "$run/state"
+            log "IPv4 $state"
+        fi
+        # Only a successful probe can renew the kernel timeout. A stalled daemon fails open.
+        if [ "$state" = proxy ] && [ "$target" = proxy ]; then
+            for client in $clients; do
+                ipset -exist add "$pool" "$client" timeout "$lease" || exit 1
+            done
+        fi
+        sleep "$interval" 9>&- &
+        wait $!
+    done
+}
+
+case "$1" in
+    check) check ;;
+    start)
+        if active; then
+            cru l | grep -Fq "$self start #ASUS_SIDE#" || cru a ASUS_SIDE "* * * * * $self start"
+            exit $?
+        fi
+        check
+        mkdir -p "$run" || exit 1
+        cru l | grep -Fq "$self start #ASUS_SIDE#" || cru a ASUS_SIDE "* * * * * $self start" || exit 1
+        nohup "$self" monitor </dev/null >"$run/log" 2>&1 &
+        sleep 1
+        active && [ -s "$run/state" ] || { cru d ASUS_SIDE; cat "$run/log" >&2; exit 1; }
+        echo STARTED ;;
+    monitor) monitor ;;
+    stop)
+        cru d ASUS_SIDE
+        if active; then
+            kill "$pid" || exit 1
+            n=0
+            while active; do
+                [ "$n" -lt 10 ] || fail 'Monitor did not stop'
+                sleep 1
+                n=$((n + 1))
+            done
+            echo STOPPED
+        fi
+        cleanup ;;
+    status)
+        if active && [ -s "$run/state" ]; then
+            mode=direct
+            if [ "$(cat "$run/state")" = proxy ] && ipset list "$pool" | grep -q '^[0-9].* timeout '; then
+                mode=proxy
+            fi
+            echo "failover=$mode clients=$clients gateway=$gateway"
+        else
+            echo 'failover=stopped'
+        fi ;;
+    *) fail 'Expected start, stop, check or status' ;;
+esac

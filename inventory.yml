@@ -7,6 +7,8 @@ all:
     localhost:
       ansible_connection: local
 
+    asus:
+
     pve:
       pve_pass_path: "Network/Home/PVE/ssh"
 
@@ -38,6 +40,10 @@ all:
     pve_group:
       hosts:
         pve:
+
+    asus_group:
+      hosts:
+        asus:
 
     openwrt_group:
       hosts: {}

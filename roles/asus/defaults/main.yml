@@ -1,0 +1,7 @@
+---
+asus_action: status
+asus_failover_clients: [lan]
+asus_failover_interval: 5
+asus_failover_threshold: 3
+asus_failover_gateway: "{{ lookup('community.general.passwordstore', openwrt_pass_path, subkey='ip') }}"
+openwrt_pass_path: Network/Home/OpenWrt/ssh

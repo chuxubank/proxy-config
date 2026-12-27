@@ -17,8 +17,8 @@ ROLE_FLAGS       = $(TAGS_FLAG) $(SKIP_TAGS_FLAG) $(EXTRA)
 # Only openwrt.yml needs the dynamic Proxmox inventory.
 PLAYBOOK_INVENTORY = $(if $(filter openwrt.yml,$(notdir $(PLAYBOOK))),,--inventory inventory.yml)
 
-.PHONY: help deps syntax check diff local local-install server pve openwrt openwrt-wan openwrt-upgrade arch pull \
-        reload mcp lint cleanup test-services test ci android gemini-login
+.PHONY: help deps syntax check diff local local-install server pve openwrt openwrt-wan openwrt-upgrade \
+        asus-status asus-failover asus-direct arch pull reload mcp lint cleanup test-services test ci android gemini-login
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) \
@@ -43,6 +43,7 @@ syntax: ## Fast parse validation without querying dynamic inventory
 	ansible-playbook arch.yml --inventory inventory.yml --syntax-check $(EXTRA)
 	ansible-playbook android.yml --inventory inventory.yml --syntax-check $(EXTRA)
 	ansible-playbook mcp.yml --inventory inventory.yml --syntax-check $(EXTRA)
+	ansible-playbook asus.yml --inventory inventory.yml --syntax-check $(EXTRA)
 
 check: ## Dry-run one playbook; set PLAYBOOK=<file>
 	@test -n "$(PLAYBOOK)" || { echo "Set PLAYBOOK=<file> (e.g. make check PLAYBOOK=local.yml)" >&2; exit 1; }
@@ -75,6 +76,15 @@ openwrt-wan: ## Apply the OpenWrt play through the WAN SSH forward
 
 openwrt-upgrade: ## Sysupgrade OpenWrt then apply the guest play
 	ansible-playbook openwrt.yml --limit OpenWrt -e openwrt_sysupgrade=true $(ROLE_FLAGS)
+
+asus-status: ## Read-only ASUS Merlin main-router status (LAN SSH)
+	ansible-playbook asus.yml --inventory inventory.yml --limit asus_group $(ROLE_FLAGS) -e asus_action=status
+
+asus-failover: ## Fail LAN IPv4 clients over to the OpenWrt side router
+	ansible-playbook asus.yml --inventory inventory.yml --limit asus_group $(ROLE_FLAGS) -e asus_action=enable
+
+asus-direct: ## Persistently roll failover clients back to direct IPv4
+	ansible-playbook asus.yml --inventory inventory.yml --limit asus_group $(ROLE_FLAGS) -e asus_action=disable
 
 arch: ## Bootstrap an Arch Linux or CachyOS host (set LIMIT=<host>)
 	@test -n "$(LIMIT)" || { echo "Set LIMIT=<host> (e.g. make arch LIMIT=localhost or LIMIT=archbox)" >&2; exit 1; }

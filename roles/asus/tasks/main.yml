@@ -1,0 +1,139 @@
+---
+- name: Validate the requested ASUS operation
+  ansible.builtin.assert:
+    that: asus_action in ['status', 'enable', 'disable']
+    quiet: true
+
+- name: Manage side routing only on explicit request
+  ansible.builtin.include_tasks: failover.yml
+  when: asus_action != 'status'
+
+- name: Probe ASUS Merlin with the read-only allowlist
+  ansible.builtin.raw: |
+    export PATH=/usr/sbin:/sbin:/bin:/usr/bin
+    have() {
+      for dir in /usr/sbin /sbin /bin /usr/bin; do
+        if [ -x "$dir/$1" ]; then
+          return 0
+        fi
+      done
+      return 1
+    }
+    if ! have nvram; then
+      printf 'error=nvram missing\n' >&2
+      exit 1
+    fi
+    productid=$(nvram get productid 2>/dev/null || true)
+    firmver=$(nvram get firmver 2>/dev/null || true)
+    build=$(nvram get buildno 2>/dev/null || true)
+    extend=$(nvram get extendno 2>/dev/null || true)
+    if [ -z "$productid" ] || [ -z "$firmver" ] || [ -z "$build" ]; then
+      printf 'error=model or firmware nvram empty\n' >&2
+      exit 1
+    fi
+    case "$(nvram get sw_mode 2>/dev/null || true)" in
+      1) mode=router ;;
+      2) mode=repeater ;;
+      3) mode=ap ;;
+      4) mode=bridge ;;
+      *) mode=unset ;;
+    esac
+    case "$(nvram get jffs2_scripts 2>/dev/null || true)" in
+      1) jffs=enabled ;;
+      0) jffs=disabled ;;
+      *) jffs=unset ;;
+    esac
+    if [ -d /jffs/scripts ]; then scripts_dir=present; else scripts_dir=absent; fi
+    hooks=""
+    for hook in init-start services-start service-event nat-start \
+      firewall-start wan-start wan-event dnsmasq.postconf; do
+      if [ -f "/jffs/scripts/$hook" ]; then
+        hooks="${hooks}${hooks:+,}${hook}"
+      fi
+    done
+    [ -n "$hooks" ] || hooks=none
+    nvram_addr() {
+      case "$1" in
+        "") printf '%s\n' unset ;;
+        10.*|192.168.*|172.1[6-9].*|172.2[0-9].*|172.3[0-1].*) printf '%s\n' "$1" ;;
+        *) printf '%s\n' hidden ;;
+      esac
+    }
+    case "$(nvram get dhcp_enable_x 2>/dev/null || true)" in
+      1) dhcp=on ;;
+      0) dhcp=off ;;
+      *) dhcp=unset ;;
+    esac
+    if ! have pidof; then
+      dnsmasq=unknown
+    elif pidof dnsmasq >/dev/null 2>&1; then
+      dnsmasq=running
+    else
+      dnsmasq=stopped
+    fi
+    if ! have ip; then
+      policy=unknown
+      routes=unknown
+    else
+      if rules=$(ip rule show 2>/dev/null); then
+        policy=$(printf '%s\n' "$rules" | awk 'NF { n++ } END { print n+0 }')
+      else
+        policy=unknown
+      fi
+      if route_text=$(ip route show 2>/dev/null); then
+        routes=$(printf '%s\n' "$route_text" | awk '$1 != "default" && NF { n++ } END { print n+0 }')
+      else
+        routes=unknown
+      fi
+    fi
+    case "$(nvram get fw_enable_x 2>/dev/null || true)" in
+      1) firewall=enabled ;;
+      0) firewall=disabled ;;
+      *) firewall=unset ;;
+    esac
+    tools=""
+    for tool in iptables nft ipset ebtables; do
+      if have "$tool"; then
+        tools="${tools}${tools:+,}${tool}"
+      fi
+    done
+    [ -n "$tools" ] || tools=none
+    printf 'model=%s\n' "$productid"
+    printf 'firmver=%s\n' "$firmver"
+    printf 'buildno=%s\n' "$build"
+    printf 'extendno=%s\n' "${extend:-unset}"
+    printf 'sw_mode=%s\n' "$mode"
+    printf 'jffs_scripts=%s\n' "$jffs"
+    printf 'scripts_dir=%s\n' "$scripts_dir"
+    printf 'hooks=%s\n' "$hooks"
+    lan=$(nvram get lan_ipaddr 2>/dev/null || true)
+    [ -n "$lan" ] || lan=unset
+    printf 'lan=%s\n' "$lan"
+    printf 'dhcp=%s\n' "$dhcp"
+    printf 'dhcp_dns1_x=%s\n' "$(nvram_addr "$(nvram get dhcp_dns1_x 2>/dev/null || true)")"
+    printf 'dhcp_dns2_x=%s\n' "$(nvram_addr "$(nvram get dhcp_dns2_x 2>/dev/null || true)")"
+    printf 'dhcp_gateway_x=%s\n' "$(nvram_addr "$(nvram get dhcp_gateway_x 2>/dev/null || true)")"
+    printf 'dnsmasq=%s\n' "$dnsmasq"
+    printf 'policy_rules=%s\n' "$policy"
+    printf 'routes_nondefault=%s\n' "$routes"
+    printf 'firewall=%s\n' "$firewall"
+    printf 'tools=%s\n' "$tools"
+    side_router=/jffs/scripts/side-router
+    if [ -x "$side_router" ] && grep -Fxq '# Managed by Ansible: ASUS side router' "$side_router"; then
+      "$side_router" status || exit 1
+    else
+      echo failover=not-installed
+    fi
+  register: asus_probe
+  vars:
+    asus_expect_monitor: "{{ asus_action == 'enable' and not ansible_check_mode }}"
+  changed_when: false
+  check_mode: false
+  failed_when: >-
+    asus_probe.rc != 0 or asus_probe.stdout is not search('^model=.+', multiline=True)
+    or (asus_expect_monitor and asus_probe.stdout is not search('^failover=(direct|proxy) ', multiline=True))
+
+- name: Show the ASUS read-only summary
+  ansible.builtin.debug:
+    msg: "{{ asus_probe.stdout_lines | select('match', '^[a-z0-9_]+=') | list }}"
+  changed_when: false

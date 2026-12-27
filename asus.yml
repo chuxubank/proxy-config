@@ -1,0 +1,6 @@
+---
+- name: Manage ASUS Merlin side routing and report status
+  hosts: asus_group
+  gather_facts: false
+  roles:
+    - asus

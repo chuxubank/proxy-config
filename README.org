@@ -13,6 +13,7 @@ The inventory currently contains one Docker VPS:
 | =mcp-fetch= | =mcp_group= | MCP fetch server |
 | =localhost= | =local_group= | Native sing-box client |
 | =pve= | =pve_group= | Proxmox/OpenWrt workload management |
+| =asus= | =asus_group= | ASUS Merlin status and per-client side-router failover |
 
 The VPS service list is defined in =host_vars/bwg-cn2-gia.yml=. See
 [[file:docs/services.org][docs/services.org]] for the service table, dependencies, and placement rules.
@@ -44,6 +45,9 @@ in the repository.
 | =make pve= | Apply Proxmox workload management |
 | =make openwrt= | Apply the OpenWrt client play |
 | =make openwrt-wan= | Apply the OpenWrt play through the WAN SSH forward |
+| =make asus-status= | Read-only ASUS Merlin main-router status (LAN SSH) |
+| =make asus-failover= | Fail LAN IPv4 over to the OpenWrt side router (default whole /24) |
+| =make asus-direct= | Persistent rollback of those clients to direct IPv4 |
 | =make arch= | Bootstrap Arch Linux or CachyOS hosts |
 | =make check= | Dry-run one playbook; set =PLAYBOOK=<file>= |
 | =make diff= | Dry-run one playbook with diffs; set =PLAYBOOK=<file>= |
@@ -78,6 +82,7 @@ host_vars/                Host-specific placement and connection settings
 group_vars/               Group settings and secret paths
 local.yml                 Workstation sing-box client
 openwrt.yml               OpenWrt guest configuration and client
+asus.yml                  ASUS Merlin status and per-client failover
 pve.yml                   Proxmox/OpenWrt workload management
 server.yml                VPS-only playbook
 arch.yml                  Arch Linux / CachyOS bootstrap playbook
@@ -87,6 +92,7 @@ roles/server/             Docker Compose proxy server
 roles/sing-box_client/    Native sing-box client and profile exports
 roles/xray_client/        Native Xray client
 roles/openwrt/            OpenWrt base configuration
+roles/asus/               ASUS Merlin status and per-client failover
 roles/pve_openwrt/        Proxmox/OpenWrt workload management
 roles/arch_bootstrap/     Arch Linux / CachyOS base packages and mirror setup
 tests/                    Template and profile validation
