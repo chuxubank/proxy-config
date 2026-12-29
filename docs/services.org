@@ -41,9 +41,16 @@ Compose and installs =systemd-tmpfiles= so the directory exists after reboot.
 With =magpie_cdp_renewal: true=, the Debian host also listens on
 =/run/magpie-cdp/renew.sock=. The sidecar prefers =chrome.sock= while SSH
 holds the directory lock. Otherwise it uses =renew.sock=, which activates
-an isolated Chromium on demand. Disabling renewal removes the systemd
-units and launcher while keeping the installed packages. Disabling
-=magpie_cdp= also removes the tmpfiles rule and leaves the directory intact.
+an isolated Chromium on demand. The same opt-in enables a read-only Bun
+preload in the official Magpie image. It waits for CDP discovery only
+when Gemini Web requests browser renewal. It leaves the installed npm
+package and automatic updates intact. After a plugin or host update,
+check the [[file:gemini-web.org][renewal events]] if the model list stays at Auto.
+Use a normal server deployment to apply changes to the preload or its
+opt-in, since the =magpie_cdp= tag alone updates only the host side.
+Disabling renewal removes the systemd units and launcher while keeping
+the installed packages. Disabling =magpie_cdp= also removes the tmpfiles
+rule and leaves the directory intact.
 A prior deploy that set =GatewayPorts clientspecified= in
 =/etc/ssh/sshd_config.d/99-gemini-cdp.conf= is cleaned up when that file still
 matches the old managed snippet. sshd is reloaded only on removal. No new sshd

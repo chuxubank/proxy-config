@@ -67,6 +67,11 @@ jobs:
           install -m 755 "$bin" "$HOME/.local/bin/sing-box"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
+      - name: Set up the Magpie plugin runtime for Gemini renewal tests
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.5.0
+
       - name: Run CI
         run: make ci
 

@@ -119,6 +119,7 @@ lint: ## Run ansible-lint if available
 test-services: ## Validate service lists, templates and client disable paths locally
 	python3 -B tests/test_make_targets.py
 	python3 -B tests/test_gemini_login.py
+	python3 -B tests/test_gemini_renewal.py
 	python3 -B tests/pve_disk.py
 	@py=$$(ansible --version | sed -n 's/.*python version.*(\([^)]*\))[[:space:]]*$$/\1/p'); \
 	test -n "$$py"; \

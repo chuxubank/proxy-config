@@ -56,11 +56,17 @@ service. The server role installs Debian Chromium and enables only the
 session takes priority for new connections, even during a VPS browser run.
 
 With SSH disconnected, the next CDP connection starts Chromium under
-a temporary systemd user. The plugin can restore the saved session in
-an isolated context and verify the account with Google. The socket proxy
-exits after 60 seconds with no open connections. systemd stops the browser
-and removes its private profile. The service limits memory to 448 MiB and
-swap to 128 MiB.
+an isolated systemd user. Each start has a fresh profile. Chromium has
+17 seconds to publish its port. Before the Gemini Web plugin starts
+browser renewal, Magpie's Bun host waits up to 18 seconds for one
+loopback discovery response. This covers cold starts longer than the
+plugin's five-second connection window. The plugin still verifies the
+account before saving a recovered session. The model list can time out
+while that work finishes. A later fetch can pick up a recovered session.
+
+The socket proxy exits after 60 seconds with no open connections.
+systemd stops the browser and removes the profile. The service limits
+memory to 448 MiB and swap to 128 MiB.
 
 During use, the plugin saves updated cookies and attempts a direct refresh
 when more than ten minutes have passed. Idle accounts have no scheduled
@@ -71,10 +77,31 @@ still works. Browser renewal may still be needed later.
 
 1. Fetch models in the running Magpie web UI for *Gemini 网页版*. A stale
    model list can survive a successful sign-in. Check the gateway list too.
-2. On the VPS, check =systemctl is-active magpie-chromium.socket= and
-   =journalctl -u magpie-chromium.service --since today=. An inactive
+2. On the VPS, check the listener and compare the two logs. An inactive
    service is normal when idle. Failed renewals back off for 15 minutes
-   to four hours.
+   to four hours. Magpie can keep the old list after a failed refresh.
+
+   #+begin_src sh
+     systemctl is-active magpie-chromium.socket
+     journalctl -u magpie-chromium.service --since today --utc
+     docker logs --timestamps --since 24h magpie 2>&1 | grep 'gemini-cdp '
+   #+end_src
+
+   Look for =hook_loaded= when the plugin host loads Gemini Web. A missing
+   marker after an update can indicate a change to the plugin's imports.
+   This event requires no browser connection.
+   =port_published= means the launcher found Chromium's port.
+   =startup_failed=, =invalid_port= and =startup_timeout= point to the
+   browser. =discovery_ready= means the relay answered. Check relay
+   connectivity for =discovery_failed=, =discovery_invalid= or
+   =discovery_timeout=. A subsequent =connection_failed= or
+   =connection_timeout= indicates a CDP error after discovery.
+   =session_verified= means the plugin accepted the replacement session.
+   =session_rejected= means its account check returned false.
+   =verification_failed= means verification or saving raised an error.
+   =session_unconfirmed= means no fresh session was returned, and
+   =context_reused= only says the original browser context was available.
+   Check the model list and a normal request to confirm access.
 3. If Google rejects the saved session or asks for verification, run
    =make gemini-login= on the Mac first. On the account row, open
    *⋯ → 重新登录* and choose *在共享浏览器中登录 Google 账号*. Without the SSH

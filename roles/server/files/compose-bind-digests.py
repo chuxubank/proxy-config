@@ -7,6 +7,7 @@ from pathlib import Path
 BINDS = {
     "caddy": ("caddy/Caddyfile", "caddy/site"),
     "xray": ("xray",),
+    "magpie": ("magpie-cdp/renewal.mjs",),
     "prometheus": ("prometheus.yml",),
     "grafana": ("grafana/provisioning", "grafana/dashboards"),
 }

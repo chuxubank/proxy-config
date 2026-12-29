@@ -2,6 +2,7 @@ import fcntl
 import importlib.util
 import json
 import os
+import signal
 import socket
 import stat
 import subprocess
@@ -75,6 +76,60 @@ def _run(directory, name, tools):
         env=env,
         cwd=directory,
     )
+
+class ChromiumLauncher(unittest.TestCase):
+    def launch(self, port="43123", *, elapsed=6, browser="exec /bin/sleep 10"):
+        with tempfile.TemporaryDirectory(prefix="cdp-") as directory:
+            root = Path(directory)
+            (root / "profile").mkdir()
+            (root / "uptime").write_text("100.09 0.00\n")
+            _exe(root / "browser", "#!/bin/sh\n" + browser + "\n")
+            _exe(root / "proxy", '#!/bin/sh\nprintf "%s %s\\n" "$1" "$2" >&3\n')
+            # Advance the clock between polls. A partial port line must not
+            # hand the proxy to a different listener before the write finishes.
+            (root / "profile/DevToolsActivePort").write_text("43")
+            script = (_CDP / "launch.sh").read_text().replace("/proc/uptime", "./uptime")
+            script = script.replace("/usr/bin/chromium", "./browser")
+            script = script.replace("/usr/lib/systemd/systemd-socket-proxyd", "./proxy")
+            setup = r'''
+exec 3>&1
+sleep() {
+    if [ "$EXIT_EARLY" = 1 ]; then
+        wait "$browser" || :
+        return
+    fi
+    printf '%s.09 0.00\n' "$READY_AT" > uptime
+    printf '%s\n/devtools/browser/private\n' "$PORT" > profile/DevToolsActivePort
+}
+'''
+            proc = subprocess.Popen(
+                ["sh", "-c", setup + script], cwd=root, start_new_session=True,
+                env=dict(os.environ, RUNTIME_DIRECTORY=directory, PORT=port,
+                         READY_AT=str(100 + elapsed), EXIT_EARLY=str(int(browser == "exit 1"))),
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+            )
+            try:
+                out, err = proc.communicate(timeout=3)
+                return proc.returncode, out, err
+            finally:
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                proc.wait()
+
+    def test_delayed_readiness_and_socket_handoff(self):
+        self.assertEqual(self.launch(), (0, "--exit-idle-time=60s 127.0.0.1:43123\n",
+                                         "magpie-cdp port_published elapsed_ms=6000\n"))
+
+    def test_deadline_and_early_exit(self):
+        self.assertEqual(self.launch(elapsed=17), (1, "", "magpie-cdp startup_timeout elapsed_ms=17000\n"))
+        self.assertEqual(self.launch(browser="exit 1"), (1, "", "magpie-cdp startup_failed elapsed_ms=0\n"))
+
+    def test_invalid_port_never_reaches_proxy_or_logs(self):
+        for port in ("", "0", "65536", "not-a-port", "9" * 30):
+            with self.subTest(port=port):
+                self.assertEqual(self.launch(port), (1, "", "magpie-cdp invalid_port elapsed_ms=6000\n"))
 
 
 class GeminiLogin(unittest.TestCase):
