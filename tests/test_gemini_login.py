@@ -137,12 +137,13 @@ class GeminiLogin(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="cdp-", dir="/tmp") as directory:
             script = (_CDP / "connect.sh").read_text().replace("/cdp", directory)
             _tools(directory)
-            _exe(directory + "/socat", '#!/bin/sh\necho "$2"\n')
+            _exe(directory + "/socat", '#!/bin/sh\nprintf "%s\\n" "$@"\n')
 
             def check(name):
                 env = dict(os.environ, PATH=directory + os.pathsep + os.environ["PATH"])
                 result = subprocess.check_output(["sh", "-c", script], env=env, text=True)
-                self.assertEqual(result.strip(), "UNIX-CONNECT:" + directory + "/" + name)
+                options = ["-T30"] if name == "renew.sock" else []
+                self.assertEqual(result.splitlines(), [*options, "STDIO", "UNIX-CONNECT:" + directory + "/" + name])
 
             check("renew.sock")
             with _sock(directory + "/chrome.sock"):

@@ -64,7 +64,10 @@ plugin's five-second connection window. The plugin still verifies the
 account before saving a recovered session. The model list can time out
 while that work finishes. A later fetch can pick up a recovered session.
 
-The socket proxy exits after 60 seconds with no open connections.
+The relay closes server renewal connections after 30 seconds without
+traffic so an idle HTTP connection cannot keep Chromium running. This
+limit does not apply to the Mac login tunnel. The socket proxy exits
+after 60 seconds with no open connections.
 systemd stops the browser and removes the profile. The service limits
 memory to 448 MiB and swap to 128 MiB.
 
