@@ -24,7 +24,7 @@ profile="$RUNTIME_DIRECTORY/profile"
     --disable-sync --disable-extensions --disable-gpu 3<&- >/dev/null 2>&1 &
 browser=$!
 
-# Stay inside the caller's 18s discovery timeout. Require a complete first
+# Stay inside Gemini Web's 18s CDP retry window. Require a complete first
 # line before using the port. Never log DevToolsActivePort or the socket URL.
 while :; do
     clock_ms

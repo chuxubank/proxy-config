@@ -153,6 +153,7 @@ services:
       AGY_TUI_SPARES: "0"
       # Loopback inside Magpie's net namespace; magpie_cdp bridges to the host unix socket.
       GEMINI_WEB_BROWSER_CDP: "http://127.0.0.1:9222"
+      GEMINI_WEB_CDP_CONNECT_TIMEOUT_MS: "${GEMINI_WEB_CDP_CONNECT_TIMEOUT_MS:-5000}"
       BUN_OPTIONS: "${MAGPIE_CDP_RENEWAL:+--preload=/opt/magpie-cdp/renewal.mjs}"
     labels:
       proxy.bind-sha256: "${PROXY_MAGPIE_BIND_SHA256:-}"

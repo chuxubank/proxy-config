@@ -41,10 +41,10 @@ Compose and installs =systemd-tmpfiles= so the directory exists after reboot.
 With =magpie_cdp_renewal: true=, the Debian host also listens on
 =/run/magpie-cdp/renew.sock=. The sidecar prefers =chrome.sock= while SSH
 holds the directory lock. Otherwise it uses =renew.sock=, which activates
-an isolated Chromium on demand. The same opt-in enables a read-only Bun
-preload in the official Magpie image. It waits for CDP discovery only
-when Gemini Web requests browser renewal. It leaves the installed npm
-package and automatic updates intact. After a plugin or host update,
+an isolated Chromium on demand. The same opt-in sets Gemini Web's native
+CDP connection retry window to 18 seconds (requires 0.2.22 or later) and
+loads a read-only Bun preload for session diagnostics. The official image,
+installed npm package and automatic updates stay intact. After a plugin or host update,
 check the [[file:gemini-web.org][renewal events]] if the model list stays at Auto.
 Use a normal server deployment to apply changes to the preload or its
 opt-in, since the =magpie_cdp= tag alone updates only the host side.

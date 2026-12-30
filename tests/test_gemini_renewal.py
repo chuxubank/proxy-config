@@ -216,7 +216,6 @@ class GeminiRenewal(unittest.TestCase):
                 const module = await import("../node_modules/@magpie-community/opencode-gemini-web-auth/index.mjs")
                 const { ''' + binding + ''' } = module.default
                 const options = {cdpURL: "http://127.0.0.1:9222/", browserContextId: "private", before: {key: "private"}}
-                const ready = () => Response.json({webSocketDebuggerUrl: "ws://127.0.0.1:9222/devtools/browser/private"})
                 globalThis.fetch = async () => { throw new Error("unexpected discovery") }
             ''' + body)
             env = dict(os.environ, BUN_OPTIONS=f"--preload={HOOK}")
@@ -245,16 +244,8 @@ class GeminiRenewal(unittest.TestCase):
                 self.assertRegex(line, r"^gemini-cdp [a-z_]+ elapsed_ms=\d+$")
             return [line.split()[1] for line in events]
 
-    def test_slow_discovery_before_account_verification(self):
+    def test_provider_connects_without_a_preflight_and_verifies_the_account(self):
         events = self.run_host('''
-            globalThis.fetch = async (url, init) => {
-              assert.equal(String(url), options.cdpURL + "json/version")
-              assert.equal(init.redirect, "error")
-              calls.push("discovery")
-              await new Promise(resolve => setTimeout(resolve, 5100))
-              init.signal.throwIfAborted()
-              return ready()
-            }
             options.onRecovered = async (session, context) => {
               assert.equal(session, "private")
               assert.equal(context, "context")
@@ -262,34 +253,25 @@ class GeminiRenewal(unittest.TestCase):
               return true
             }
             assert.equal(await renew("", options), options.before)
-            assert.deepEqual(calls, ["discovery", "renew", "verify"])
+            assert.deepEqual(calls, ["renew", "verify"])
         ''')
-        self.assertEqual(events, ["discovery_ready", "session_verified"])
+        self.assertEqual(events, ["session_verified"])
 
     def test_connection_failures_do_not_attempt_authentication(self):
         events = self.run_host('''
-            for (const answer of [() => {throw new DOMException("private", "TimeoutError")},
-                                  () => {throw new Error("private")}, () => Response.json({error: "private"}),
-                                  () => Response.json({webSocketDebuggerUrl: "ws://"})]) {
-              globalThis.fetch = answer
-              assert.equal(await renew("", options), null)
-            }
-            assert.deepEqual(calls, [])
-            globalThis.fetch = ready
-            for (const code of ["cdp_closed", "cdp_timeout"]) {
+            options.onRecovered = async () => calls.push("unexpected verification")
+            for (const code of ["cdp_closed", "cdp_timeout", "cdp_unreachable"]) {
               options.error = Object.assign(new Error("private"), {code})
               assert.equal(await renew("", options), null)
             }
             options.error = Object.assign(new Error("private"), {code: 42})
             await assert.rejects(renew("", options), error => error === options.error)
+            assert.deepEqual(calls, ["renew", "renew", "renew", "renew"])
         ''')
-        self.assertEqual(events, ["discovery_timeout", "discovery_failed", "discovery_invalid", "discovery_invalid",
-                                  "discovery_ready", "connection_failed", "discovery_ready", "connection_timeout",
-                                  "discovery_ready"])
+        self.assertEqual(events, ["connection_failed", "connection_timeout", "connection_failed"])
 
     def test_existing_context_and_rejected_account_are_distinct(self):
         events = self.run_host('''
-            globalThis.fetch = ready
             assert.equal(await renew("", options), options.before)
             options.onRecovered = async () => false
             assert.equal(await renew("", options), null)
@@ -297,18 +279,16 @@ class GeminiRenewal(unittest.TestCase):
             assert.equal(await renew("", options), null)
             assert.equal(await renew("", {...options, onRecovered: null, before: null}), null)
         ''')
-        self.assertEqual(events, ["discovery_ready", "context_reused", "discovery_ready", "session_rejected",
-                                  "discovery_ready", "verification_failed", "discovery_ready", "session_unconfirmed"])
+        self.assertEqual(events, ["context_reused", "session_rejected", "verification_failed", "session_unconfirmed"])
 
     def test_diagnostic_runtime_stages_are_fixed_and_private(self):
         events = self.run_host('''
-            globalThis.fetch = ready
             options.runtimeTest = true
             options.before = {}
             assert.equal(await renew("", options), null)
         ''')
         self.assertEqual(events, [
-            "discovery_ready", "cdp_connected", "context_created", "cookies_injected",
+            "cdp_connected", "context_created", "cookies_injected",
             "navigation_completed", "session_cookie_seen", "cookie_rotation_timeout",
             "session_unconfirmed",
         ])

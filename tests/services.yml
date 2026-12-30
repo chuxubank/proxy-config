@@ -252,7 +252,9 @@
         magpie_cdp_renewal: "{{ item.renewal }}"
         rendered: "{{ lookup('template', playbook_dir ~ '/../roles/server/templates/env.j2') }}"
       ansible.builtin.assert:
-        that: ( 'MAGPIE_CDP_RENEWAL=1' in rendered.splitlines() ) == item.enabled
+        that:
+          - "('MAGPIE_CDP_RENEWAL=1' in rendered.splitlines()) == item.enabled"
+          - "('GEMINI_WEB_CDP_CONNECT_TIMEOUT_MS=18000' in rendered.splitlines()) == item.enabled"
       loop:
         - {services: [magpie, magpie_cdp], renewal: true, enabled: true}
         - {services: [magpie, magpie_cdp], renewal: false, enabled: false}
@@ -263,8 +265,11 @@
         argv: "{{ compose_command + ['--file', 'compose.yml', '--profile', 'magpie', 'config', '--format', 'json'] }}"
         chdir: "{{ render_dir }}"
       environment:
-        MAGPIE_CDP_RENEWAL: "{{ item }}"
-      loop: ['1', '']
+        MAGPIE_CDP_RENEWAL: "{{ item.renewal }}"
+        GEMINI_WEB_CDP_CONNECT_TIMEOUT_MS: "{{ item.timeout }}"
+      loop:
+        - {renewal: '1', timeout: '18000'}
+        - {renewal: '', timeout: ''}
       register: magpie_profiles
       changed_when: false
       when: compose_command | length > 0
@@ -279,6 +284,8 @@
           - enabled.environment.BUN_OPTIONS == '--preload=' ~ hook.target
           - hook.read_only and hook.source is file
           - disabled.environment.BUN_OPTIONS == ''
+          - enabled.environment.GEMINI_WEB_CDP_CONNECT_TIMEOUT_MS == '18000'
+          - disabled.environment.GEMINI_WEB_CDP_CONNECT_TIMEOUT_MS == '5000'
       when: compose_command | length > 0
 
     - name: Compare native Compose hashes across an Xray bind revision

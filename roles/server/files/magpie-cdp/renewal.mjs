@@ -261,25 +261,7 @@ async function renew(browser, profile, options) {
   }
 
   return diagnostics.run(state, async () => {
-    // Keep one discovery request queued across systemd activation. The launcher's
-    // budget is 17s, and the model hook can stop waiting for page tokens at 20s.
-    // Leave the plugin's short per-command timeouts in place once Chrome is up.
-    try {
-      const response = await fetch(relay + "json/version", {
-        signal: AbortSignal.timeout(18_000), redirect: "error", headers: { connection: "close" },
-      })
-      const endpoint = response.ok && (await response.json())?.webSocketDebuggerUrl
-      if (typeof endpoint !== "string" || !/^wss?:\/\//.test(endpoint) || !URL.canParse(endpoint)) {
-        report("discovery_invalid")
-        return null
-      }
-    } catch (error) {
-      report(error?.name === "TimeoutError" ? "discovery_timeout" : "discovery_failed")
-      return null // the plugin applies its normal renewal backoff
-    }
-    report("discovery_ready")
-
-    // Only the plugin can verify the account and save its replacement context.
+    // Gemini Web owns CDP discovery and retries. Keep its account check intact.
     // An existing context can return unchanged cookies without that verification.
     let outcome
     if (options.onRecovered) {

@@ -31,7 +31,7 @@ socket. Never share the debugger URL, cookies, or account files.
 
 * Shared browser and local sign-in
 
-In =gemini-web= 0.2.20, “local” means the machine running the plugin.
+In =gemini-web=, “local” means the machine running the plugin.
 The current [[file:../roles/server/files/compose.yml][Compose deployment]] sets =GEMINI_WEB_BROWSER_CDP= and uses the
 shared browser. Both modes save cookies in Magpie. The Google account
 determines the available models and quotas.
@@ -57,11 +57,11 @@ session takes priority for new connections, even during a VPS browser run.
 
 With SSH disconnected, the next CDP connection starts Chromium under
 an isolated systemd user. Each start has a fresh profile. Chromium has
-17 seconds to publish its port. Before the Gemini Web plugin starts
-browser renewal, Magpie's Bun host waits up to 18 seconds for one
-loopback discovery response. This covers cold starts longer than the
-plugin's five-second connection window. The plugin still verifies the
-account before saving a recovered session. The model list can time out
+17 seconds to publish its port. Gemini Web 0.2.22 or newer uses
+=GEMINI_WEB_CDP_CONNECT_TIMEOUT_MS=18000= to retry external CDP connections
+for 18 seconds instead of five. This applies to both shared sign-in and
+renewal, not the separate 20-second cookie polling window. The plugin
+verifies the account before saving a recovered session. The model list can time out
 while that work finishes. A later fetch can pick up a recovered session.
 
 The relay closes server renewal connections after 30 seconds without
@@ -118,9 +118,7 @@ A successful request after disconnecting only proves the session still works.
 
    =port_published= means the launcher found Chromium's port.
    =startup_failed=, =invalid_port= and =startup_timeout= point to the
-   browser. =discovery_ready= means the relay answered. Check relay
-   connectivity for =discovery_failed=, =discovery_invalid= or
-   =discovery_timeout=. =cdp_connected= means the browser WebSocket opened.
+   browser. =cdp_connected= means the browser WebSocket opened.
    =context_missing= means the old isolated context was lost; =context_created=
    means a replacement was created. =cookies_injected= and
    =cookie_injection_failed= report the saved-cookie CDP command without
@@ -133,8 +131,8 @@ A successful request after disconnecting only proves the session still works.
    =cookie_rotation_timeout= means the required cookies were seen but PSIDTS
    did not change before the provider's polling window ended.
    =session_cookie_missing= means navigation completed without both required
-   cookies. A subsequent =connection_failed= or =connection_timeout= indicates
-   a CDP error after discovery.
+   cookies. For =connection_failed= or =connection_timeout=, check the
+   relay and browser startup logs as well as any preceding CDP events.
    =session_verified= means the plugin accepted the replacement session.
    =session_rejected= means its account check returned false.
    =verification_failed= means verification or saving raised an error.
@@ -166,6 +164,6 @@ or [[https://support.google.com/accounts/answer/7675428][reject a browser]].
 
 * Upstream references
 
-- [[https://github.com/magpie-community/plugins/commit/ee4915f8142c48b075d4694b1d5c32cd6451e6c7][Gemini Web 0.2.20]]
+- [[https://github.com/magpie-community/plugins/pull/3069][Gemini Web 0.2.22: configurable CDP connection retry window]]
 - [[https://github.com/magpie-community/plugins/pull/2632][Local sign-in without a DevTools connection]]
 - [[https://github.com/magpie-community/plugins/issues/2861][Remote sign-in and session recovery after disconnecting]]
