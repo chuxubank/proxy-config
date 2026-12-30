@@ -71,10 +71,10 @@ after 60 seconds with no open connections.
 systemd stops the browser and removes the profile. The service limits
 memory to 448 MiB and swap to 128 MiB.
 
-During use, the plugin saves updated cookies and attempts a direct refresh
-when more than ten minutes have passed. Idle accounts have no scheduled
-refresh. A successful request after disconnecting only proves the session
-still works. Browser renewal may still be needed later.
+During generation, the plugin attempts a direct refresh when more than ten
+minutes have passed. There is no standalone refresh timer. Magpie can still
+trigger renewal when it refreshes the model list in the background.
+A successful request after disconnecting only proves the session still works.
 
 * If only Auto appears
 
@@ -90,15 +90,51 @@ still works. Browser renewal may still be needed later.
      docker logs --timestamps --since 24h magpie 2>&1 | grep 'gemini-cdp '
    #+end_src
 
-   Look for =hook_loaded= when the plugin host loads Gemini Web. A missing
+   Look for =session_hook_loaded= (direct requests) and =hook_loaded=
+   (browser recovery) when the plugin host loads Gemini Web. A missing
    marker after an update can indicate a change to the plugin's imports.
-   This event requires no browser connection.
+   Neither marker requires a browser connection.
+
+   - Direct refresh: =rotate_started= precedes =rotate_network_failed=,
+     =rotate_http_failed= or =rotate_http_ok=. After HTTP success,
+     =rotate_cookie_changed= or =rotate_cookie_unchanged= describes the
+     timestamp cookie in memory, not whether it was saved. Only recovery
+     checks the page immediately: =rotate_session_valid= or
+     =rotate_session_invalid= reports whether the login token was present;
+     =rotate_session_check_failed= means the check itself failed.
+   - Page: =page_authenticated= means both login and configuration tokens
+     were present. =page_signed_out= means no login token; =page_missing_config=
+     means only the configuration token was missing. =page_redirect_login=
+     indicates a redirect to Google Accounts, not proof of a challenge.
+     =page_redirect_other=, =page_blocked= and =page_failed= distinguish other
+     redirects, Google's traffic block and request failures. These are direct
+     HTTP observations, not the address or content of a Chromium tab.
+   - Model discovery: =models_auto_only=, =models_subscription= (Neon or
+     Helium present) and =models_other= describe a parsed consumer model list,
+     not account entitlements. =models_fallback= means the list read failed;
+     the plugin can reuse a cached list or defaults. =token_check_timeout= or
+     =token_check_failed= can precede both listing and chat, before the list
+     request runs.
+
    =port_published= means the launcher found Chromium's port.
    =startup_failed=, =invalid_port= and =startup_timeout= point to the
    browser. =discovery_ready= means the relay answered. Check relay
    connectivity for =discovery_failed=, =discovery_invalid= or
-   =discovery_timeout=. A subsequent =connection_failed= or
-   =connection_timeout= indicates a CDP error after discovery.
+   =discovery_timeout=. =cdp_connected= means the browser WebSocket opened.
+   =context_missing= means the old isolated context was lost; =context_created=
+   means a replacement was created. =cookies_injected= and
+   =cookie_injection_failed= report the saved-cookie CDP command without
+   logging cookie contents. =navigation_completed= and =navigation_failed=
+   report the Gemini navigation. =session_cookie_seen= means both required
+   Google session-cookie names were present with nonempty values.
+   =cookie_read_failed= means Chromium could not return cookies.
+   =cookie_account_mismatch= means the returned PSID did not match the saved
+   account. =cookie_rotation_observed= means the PSIDTS changed.
+   =cookie_rotation_timeout= means the required cookies were seen but PSIDTS
+   did not change before the provider's polling window ended.
+   =session_cookie_missing= means navigation completed without both required
+   cookies. A subsequent =connection_failed= or =connection_timeout= indicates
+   a CDP error after discovery.
    =session_verified= means the plugin accepted the replacement session.
    =session_rejected= means its account check returned false.
    =verification_failed= means verification or saving raised an error.
