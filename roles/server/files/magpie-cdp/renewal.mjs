@@ -18,6 +18,59 @@ function timer() {
 const directCheck = new AsyncLocalStorage()
 const rotations = new WeakMap()
 
+// A successful rotation response can update only the companion cookies. Never
+// log names from the wire, values, attributes or the host's error messages.
+function reportRotation(report, headers, before, after) {
+  if (typeof headers.getSetCookie !== "function") return report("rotate_headers_unavailable")
+  const lines = headers.getSetCookie()
+  if (!lines.length) return report("rotate_no_set_cookie")
+  let onlyCompanions = true, targets = 0, same = false
+  for (const line of lines) {
+    const eq = line.indexOf("=")
+    const name = eq > 0 ? line.slice(0, eq).trim() : ""
+    if (name === "__Secure-1PSIDTS") {
+      targets++
+      const end = line.indexOf(";", eq + 1)
+      same = line.slice(eq + 1, end < 0 ? undefined : end).trim() === before
+    } else if (!/^(?:SIDCC|__Secure-[13]PSIDCC)$/.test(name)) {
+      onlyCompanions = false
+    }
+  }
+  if (!targets) return report(onlyCompanions ? "rotate_sidcc_only" : "rotate_other_cookies")
+  report("rotate_psidts_present")
+  // Multiple directives can overwrite each other; don't call that filtering.
+  if (targets > 1) report("rotate_psidts_multiple")
+  else if (same) report("rotate_psidts_same")
+  else if (before === after) report("rotate_psidts_filtered")
+  else if (!after) report("rotate_psidts_empty")
+}
+
+// The plugin suppresses background save errors. Observe the host call itself,
+// not the onCookies callback. The host shares its client with all providers.
+function observeSaves(provider) {
+  return function (input, ...args) {
+    const client = input?.client, auth = client?.auth
+    if (typeof auth?.set !== "function") return provider(input, ...args)
+    const localAuth = Object.create(auth)
+    localAuth.set = async (...params) => {
+      if (params[0]?.path?.id !== "gemini-web") return auth.set(...params)
+      const report = timer()
+      let result
+      try {
+        result = await auth.set(...params)
+      } catch (error) {
+        report("cookie_save_failed")
+        throw error
+      }
+      if (result?.error) report("cookie_save_failed")
+      else report(result?.data === true ? "cookie_save_success" : "cookie_save_unconfirmed")
+      return result
+    }
+    const localClient = Object.create(client, { auth: { value: localAuth } })
+    return provider({ ...input, client: localClient }, ...args)
+  }
+}
+
 function observeSession(Session) {
   return class extends Session {
     constructor(options) {
@@ -55,6 +108,7 @@ function observeSession(Session) {
       const before = this.cookies?.["__Secure-1PSIDTS"]
       const result = super.took(response)
       const after = this.cookies?.["__Secure-1PSIDTS"]
+      reportRotation(report, response.headers, before, after)
       report(after && after !== before ? "rotate_cookie_changed" : "rotate_cookie_unchanged")
       const check = directCheck.getStore()
       if (check) check.report = report
@@ -292,6 +346,17 @@ if (/\/plugin-host\/host-[a-f0-9]+\.js$/.test(process.argv[1])) {
   plugin({
     name: "gemini-cdp",
     setup(build) {
+      build.onResolve({ filter: /^\.\/index\.mjs$/ }, ({ importer }) => {
+        if (importer.endsWith("/@magpie-community/opencode-gemini-web-auth/opencode.mjs")) {
+          return { path: importer.replace(/opencode\.mjs$/, "index.mjs"), namespace: "gemini-save" }
+        }
+      })
+      build.onLoad({ filter: /.*/, namespace: "gemini-save" }, async ({ path }) => {
+        const entry = await import(path)
+        if (typeof entry.default !== "function") return { loader: "object", exports: entry }
+        console.error("gemini-cdp save_hook_loaded")
+        return { loader: "object", exports: { ...entry, default: observeSaves(entry.default) } }
+      })
       build.onResolve({ filter: /^\.\/gemini\.mjs$/ }, ({ importer }) => {
         if (importer.endsWith("/@magpie-community/opencode-gemini-web-auth/index.mjs")) {
           return { path: importer.replace(/index\.mjs$/, "gemini.mjs"), namespace: "gemini-session" }

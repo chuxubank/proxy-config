@@ -18,7 +18,10 @@ const PAGE = "https://gemini.google.com/app"
 function mergeSetCookie(cookies, setCookies = []) {
   let changed = false
   for (const sc of setCookies) {
-    const first = String(sc).split(";")[0], eq = first.indexOf("=")
+    const [first, ...attributes] = String(sc).split(";")
+    // Stand in for the provider rejecting a cookie whose domain does not match.
+    if (attributes.some((attr) => attr.trim() === "Domain=rejected.invalid")) continue
+    const eq = first.indexOf("=")
     if (eq <= 0) continue
     const name = first.slice(0, eq).trim(), value = first.slice(eq + 1).trim()
     if (cookies[name] !== value) { cookies[name] = value; changed = true }
@@ -100,7 +103,7 @@ function response(status, { json, location, cookies = [] } = {}) {
     json: async () => json,
   }
 }
-function trackSession() {
+function trackSession(rotateCookies) {
   const urls = [], saved = []
   let mode = "ok"
   const fetchImpl = async (url, init) => {
@@ -109,8 +112,8 @@ function trackSession() {
     if (target === ROTATE) {
       if (mode === "http") return response(401)
       if (mode === "network") throw new Error("offline")
-      const cookies = mode === "changed" || mode === "login" ? ["__Secure-1PSIDTS=ts-next"]
-        : mode === "same" ? ["__Secure-1PSIDTS=ts-secret"] : []
+      const cookies = rotateCookies ?? (mode === "changed" || mode === "login" ? ["__Secure-1PSIDTS=ts-next"]
+        : mode === "same" ? ["__Secure-1PSIDTS=ts-secret"] : [])
       return response(200, { cookies })
     }
     if (target === PAGE) {
@@ -135,11 +138,34 @@ function trackSession() {
 }
 '''
 
-SESSION_SECRETS = ("psid-secret", "ts-secret", "ts-next", "at-secret", "bl-secret", "continue-secret")
+SESSION_SECRETS = (
+    "psid-secret", "ts-secret", "ts-next", "at-secret", "bl-secret", "continue-secret",
+    "sidcc-value-secret", "other-cookie-name-secret", "other-cookie-value-secret",
+    "rejected.invalid",
+)
 
 
 @unittest.skipUnless(shutil.which("bun"), "Bun is required for the Magpie host tests")
 class GeminiRenewal(unittest.TestCase):
+    def bun_host_lines(self, root, host, *, cdp=False, secrets=()):
+        env = dict(os.environ, BUN_OPTIONS=f"--preload={HOOK}")
+        if cdp:
+            env["GEMINI_WEB_BROWSER_CDP"] = "http://127.0.0.1:9222"
+        result = subprocess.run(
+            ["bun", "run", "--preload", "./opens.js", str(host)], cwd=root,
+            env=env, capture_output=True, text=True, timeout=12,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "")  # Magpie reserves stdout for its protocol.
+        for secret in ("private", "timestamp", *secrets):
+            self.assertNotIn(secret, result.stderr)
+        return result.stderr.splitlines()
+
+    def timed_events(self, lines):
+        for line in lines:
+            self.assertRegex(line, r"^gemini-cdp [a-z_]+ elapsed_ms=\d+$")
+        return [line.split()[1] for line in lines]
+
     def run_host(self, body, sessions=False):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -218,21 +244,7 @@ class GeminiRenewal(unittest.TestCase):
                 const options = {cdpURL: "http://127.0.0.1:9222/", browserContextId: "private", before: {key: "private"}}
                 globalThis.fetch = async () => { throw new Error("unexpected discovery") }
             ''' + body)
-            env = dict(os.environ, BUN_OPTIONS=f"--preload={HOOK}")
-            if sessions:
-                env["GEMINI_WEB_BROWSER_CDP"] = "http://127.0.0.1:9222"
-            result = subprocess.run(
-                ["bun", "run", "--preload", "./opens.js", str(host)], cwd=root,
-                env=env, capture_output=True, text=True, timeout=12,
-            )
-            self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual(result.stdout, "")  # Magpie reserves stdout for its protocol.
-            self.assertNotIn("private", result.stderr)
-            self.assertNotIn("timestamp", result.stderr)
-            if sessions:
-                for secret in SESSION_SECRETS:
-                    self.assertNotIn(secret, result.stderr)
-            lines = result.stderr.splitlines()
+            lines = self.bun_host_lines(root, host, cdp=sessions, secrets=SESSION_SECRETS if sessions else ())
             if sessions:
                 hooks = [line for line in lines if line in ("gemini-cdp hook_loaded", "gemini-cdp session_hook_loaded")]
                 self.assertCountEqual(hooks, ["gemini-cdp hook_loaded", "gemini-cdp session_hook_loaded"])
@@ -240,9 +252,85 @@ class GeminiRenewal(unittest.TestCase):
             else:
                 loaded, *events = lines
                 self.assertEqual(loaded, "gemini-cdp hook_loaded")
-            for line in events:
-                self.assertRegex(line, r"^gemini-cdp [a-z_]+ elapsed_ms=\d+$")
-            return [line.split()[1] for line in events]
+            return self.timed_events(events)
+
+    def test_opencode_save_hook_reports_only_gemini_saves_without_mutating_client(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            module = root / "node_modules/@magpie-community/opencode-gemini-web-auth"
+            module.mkdir(parents=True)
+            (module / "opencode.mjs").write_text('export { default } from "./index.mjs"\n')
+            (module / "index.mjs").write_text('''
+                export default async function ({ client, magpie }) {
+                  const save = (id, body) => client.auth.set({ path: { id }, body })
+                  const initial = await save("gemini-web", { value: "save-initial-secret" })
+                  return { initial, save, magpie }
+                }
+            ''')
+            (root / "opens.js").write_text('globalThis.fetch = async () => { throw new Error("unexpected network") }')
+            host = root / "plugin-host/host-012345abcdef.js"
+            host.parent.mkdir()
+            host.write_text('''
+                import assert from "node:assert/strict"
+                import initialize from "../node_modules/@magpie-community/opencode-gemini-web-auth/opencode.mjs"
+
+                const success = { data: true }
+                const apiError = { error: { message: "save-api-error-secret" } }
+                const rejection = new Error("save-rejection-secret")
+                const received = []
+                let result = success
+                const auth = {
+                  async set(request) {
+                    received.push(request)
+                    if (result === rejection) throw rejection
+                    return result
+                  },
+                }
+                const set = auth.set
+                const client = { auth }
+                const context = { client, magpie: {} }
+                const plugin = await initialize(context)
+                assert.equal(plugin.initial, success)
+                assert.equal(plugin.magpie, context.magpie)
+
+                const body = { value: "save-body-secret" }
+                assert.equal(await plugin.save("other", body), success)
+                result = apiError
+                assert.equal(await plugin.save("gemini-web", body), apiError)
+                result = rejection
+                await assert.rejects(plugin.save("gemini-web", body), (error) => error === rejection)
+                for (const unconfirmed of [{ data: false }, { data: "true" }, undefined]) {
+                  result = unconfirmed
+                  assert.equal(await plugin.save("gemini-web", body), unconfirmed)
+                }
+
+                assert.equal(context.client, client)
+                assert.equal(client.auth, auth)
+                assert.equal(auth.set, set)
+                result = success
+                const direct = { path: { id: "gemini-web" }, body }
+                assert.equal(await client.auth.set(direct), success)
+                assert.equal((await initialize(context)).initial, success)
+                const { default: initializeDirect } = await import("../node_modules/@magpie-community/opencode-gemini-web-auth/index.mjs")
+                assert.equal((await initializeDirect(context)).initial, success)
+
+                const initial = { path: { id: "gemini-web" }, body: { value: "save-initial-secret" } }
+                assert.deepEqual(received, [
+                  initial,
+                  { path: { id: "other" }, body },
+                  ...Array.from({ length: 5 }, () => ({ path: { id: "gemini-web" }, body })),
+                  direct, initial, initial,
+                ])
+            ''')
+            loaded, *events = self.bun_host_lines(root, host, cdp=True, secrets=(
+                "save-initial-secret", "save-body-secret", "save-api-error-secret", "save-rejection-secret",
+            ))
+        self.assertEqual(loaded, "gemini-cdp save_hook_loaded")
+        self.assertEqual(self.timed_events(events), [
+            "cookie_save_success", "cookie_save_failed", "cookie_save_failed",
+            "cookie_save_unconfirmed", "cookie_save_unconfirmed", "cookie_save_unconfirmed",
+            "cookie_save_success",
+        ])
 
     def test_provider_connects_without_a_preflight_and_verifies_the_account(self):
         events = self.run_host('''
@@ -333,11 +421,41 @@ class GeminiRenewal(unittest.TestCase):
             assert.deepEqual(calls, [])
         ''', sessions=True)
         self.assertEqual(events, [
-            "rotate_started", "rotate_http_ok", "rotate_cookie_unchanged",
-            "rotate_started", "rotate_http_ok", "rotate_cookie_changed",
-            "rotate_started", "rotate_http_ok", "rotate_cookie_unchanged",
+            "rotate_started", "rotate_http_ok", "rotate_psidts_present", "rotate_psidts_same", "rotate_cookie_unchanged",
+            "rotate_started", "rotate_http_ok", "rotate_psidts_present", "rotate_cookie_changed",
+            "rotate_started", "rotate_http_ok", "rotate_no_set_cookie", "rotate_cookie_unchanged",
             "rotate_started", "rotate_http_failed",
             "rotate_started", "rotate_network_failed",
+        ])
+
+    def test_rotation_distinguishes_non_target_and_filtered_cookie_headers(self):
+        events = self.run_host(SESSION_DRIVER + '''
+            const sidcc = ["SIDCC", "__Secure-1PSIDCC", "__Secure-3PSIDCC"].map((name) =>
+              [`${name}=sidcc-value-secret`, { [name]: "sidcc-value-secret" }])
+            const other = "other-cookie-name-secret=other-cookie-value-secret"
+            const extra = { "other-cookie-name-secret": "other-cookie-value-secret" }
+            for (const [headers, applied] of [
+              ...sidcc.map(([header, applied]) => [[header], applied]),
+              [[other], extra],
+              [[sidcc[0][0], other], { ...sidcc[0][1], ...extra }],
+              [["__Secure-1PSIDTS=ts-next; Domain=rejected.invalid"], {}],
+            ]) {
+              const box = trackSession(headers)
+              assert.equal(await box.session.rotate(), true)
+              assert.equal(box.took(), 1)
+              const jar = { "__Secure-1PSID": "psid-secret", "__Secure-1PSIDTS": "ts-secret", ...applied }
+              assert.deepEqual(box.session.cookies, jar)
+              assert.deepEqual(box.saved, Object.keys(applied).length ? [jar] : [])
+            }
+        ''', sessions=True)
+        self.assertEqual(events, [
+            event
+            for category in (
+                ("rotate_sidcc_only",), ("rotate_sidcc_only",), ("rotate_sidcc_only",),
+                ("rotate_other_cookies",), ("rotate_other_cookies",),
+                ("rotate_psidts_present", "rotate_psidts_filtered"),
+            )
+            for event in ("rotate_started", "rotate_http_ok", *category, "rotate_cookie_unchanged")
         ])
 
     def test_renew_reads_the_page_only_after_rotate_succeeds(self):
@@ -389,10 +507,14 @@ class GeminiRenewal(unittest.TestCase):
         self.assertEqual(events, [
             "rotate_started", "rotate_http_failed",
             "rotate_started", "rotate_network_failed",
-            "rotate_started", "rotate_http_ok", "rotate_cookie_unchanged", "page_authenticated", "rotate_session_valid",
-            "rotate_started", "rotate_http_ok", "rotate_cookie_changed", "page_redirect_login", "rotate_session_invalid",
-            "rotate_started", "rotate_http_ok", "rotate_cookie_unchanged", "page_signed_out", "rotate_session_invalid",
-            "rotate_started", "rotate_http_ok", "rotate_cookie_unchanged", "page_blocked", "rotate_session_check_failed",
+            "rotate_started", "rotate_http_ok", "rotate_no_set_cookie", "rotate_cookie_unchanged",
+            "page_authenticated", "rotate_session_valid",
+            "rotate_started", "rotate_http_ok", "rotate_psidts_present", "rotate_cookie_changed",
+            "page_redirect_login", "rotate_session_invalid",
+            "rotate_started", "rotate_http_ok", "rotate_no_set_cookie", "rotate_cookie_unchanged",
+            "page_signed_out", "rotate_session_invalid",
+            "rotate_started", "rotate_http_ok", "rotate_no_set_cookie", "rotate_cookie_unchanged",
+            "page_blocked", "rotate_session_check_failed",
         ])
 
     def test_page_diagnostics_outside_renew_do_not_judge_the_session(self):
@@ -418,7 +540,7 @@ class GeminiRenewal(unittest.TestCase):
             assert.deepEqual(box.saved, [])
         ''', sessions=True)
         self.assertEqual(events, [
-            "rotate_started", "rotate_http_ok", "rotate_cookie_unchanged",
+            "rotate_started", "rotate_http_ok", "rotate_no_set_cookie", "rotate_cookie_unchanged",
             "page_authenticated", "page_redirect_login", "page_signed_out", "page_blocked",
         ])
 

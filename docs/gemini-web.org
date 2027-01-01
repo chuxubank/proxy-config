@@ -90,10 +90,10 @@ A successful request after disconnecting only proves the session still works.
      docker logs --timestamps --since 24h magpie 2>&1 | grep 'gemini-cdp '
    #+end_src
 
-   Look for =session_hook_loaded= (direct requests) and =hook_loaded=
-   (browser recovery) when the plugin host loads Gemini Web. A missing
-   marker after an update can indicate a change to the plugin's imports.
-   Neither marker requires a browser connection.
+   Look for =session_hook_loaded= (direct requests), =save_hook_loaded=
+   (account saves) and =hook_loaded= (browser recovery) when the plugin host
+   loads Gemini Web. A missing marker after an update can indicate a change
+   to the plugin's imports. None requires a browser connection.
 
    - Direct refresh: =rotate_started= precedes =rotate_network_failed=,
      =rotate_http_failed= or =rotate_http_ok=. After HTTP success,
@@ -102,6 +102,20 @@ A successful request after disconnecting only proves the session still works.
      checks the page immediately: =rotate_session_valid= or
      =rotate_session_invalid= reports whether the login token was present;
      =rotate_session_check_failed= means the check itself failed.
+   - Rotation response: =rotate_no_set_cookie= means no cookie headers were
+     exposed, =rotate_sidcc_only= means only SIDCC-family headers were seen,
+     and =rotate_other_cookies= means other cookies but no target timestamp.
+     =rotate_headers_unavailable= means this client cannot inspect the headers.
+     =rotate_psidts_present= means a timestamp was sent. Look for
+     =rotate_psidts_same= (same value), =rotate_psidts_filtered= (different
+     value not applied), =rotate_psidts_empty= (empty value applied), or
+     =rotate_psidts_multiple= (multiple directives; check the final change).
+   - Saving: =cookie_save_success= means Magpie acknowledged a Gemini Web
+     save request. It can skip identical or superseded writes. This does not
+     prove a new timestamp was saved or that the session is valid.
+     =cookie_save_failed= means the host reported an error and
+     =cookie_save_unconfirmed= means no clear result. Other Gemini Web
+     responses can also trigger saves, independently of direct rotation.
    - Page: =page_authenticated= means both login and configuration tokens
      were present. =page_signed_out= means no login token; =page_missing_config=
      means only the configuration token was missing. =page_redirect_login=
