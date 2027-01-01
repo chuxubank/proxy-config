@@ -7,7 +7,7 @@
       - >-
         proxy_services | difference(['caddy', 'xray', 'warp', 'prometheus', 'grafana',
                                      'freshrss', 'rsshub', 'redis', 'browserless', 'asspp',
-                                     'magpie', 'magpie_cdp']) | length == 0
+                                     'magpie', 'magpie_cdp', 'gemini_web2api']) | length == 0
     fail_msg: proxy_services must be a list of known Compose service names, including dependencies.
 
 - name: Require Magpie when the CDP sidecar is selected

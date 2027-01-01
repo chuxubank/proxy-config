@@ -88,6 +88,10 @@
   diff: false
   when: "'xray' in proxy_services"
 
+- name: Prepare the private Gemini Web Go environment
+  ansible.builtin.import_tasks: gemini_web2api.yml
+  when: "'gemini_web2api' in proxy_services"
+
 - name: Fingerprint managed bind mounts
   ansible.builtin.command:
     argv:
@@ -163,6 +167,20 @@
   when:
     - not ansible_check_mode
     - proxy_services | length > 0
+
+- name: Verify the Gemini Web Go HTTP listener without contacting Google
+  ansible.builtin.uri:
+    url: http://127.0.0.1:18083/
+    use_proxy: false
+    follow_redirects: none
+  register: gemini_web2api_health
+  until: gemini_web2api_health.json.status | default('') == 'ok'
+  retries: 5
+  delay: 1
+  tags: [pull, reload]
+  when:
+    - not ansible_check_mode
+    - "'gemini_web2api' in proxy_services"
 
 - name: Install the magpie gateway key
   ansible.builtin.import_tasks: magpie_key.yml

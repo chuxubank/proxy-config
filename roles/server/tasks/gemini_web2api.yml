@@ -1,0 +1,60 @@
+---
+# Render only on full deployments. Pull/reload must check the deployed keys, not rotate them.
+- name: Install Gemini Web Go credentials from pass
+  when: gemini_web2api_pass_path is defined
+  no_log: true
+  block:
+    - name: Read the two Gemini Web Go keys
+      ansible.builtin.set_fact:
+        gemini_admin_token: >-
+          {{ lookup('community.general.passwordstore', gemini_web2api_pass_path, subkey='admin-token') }}
+        gemini_api_token: >-
+          {{ lookup('community.general.passwordstore', gemini_web2api_pass_path, subkey='api-key') }}
+
+    - name: Require distinct keys safe for a Compose environment file
+      ansible.builtin.assert:
+        that:
+          - gemini_admin_token is match('^[A-Za-z0-9_+-]{32,}$')
+          - gemini_api_token is match('^[A-Za-z0-9_+-]{32,}$')
+          - gemini_admin_token != gemini_api_token
+
+    - name: Check whether the Go config directory exists before previewing writes
+      ansible.builtin.stat:
+        path: "{{ proxy_config_dir }}/gemini-web2api"
+      register: gemini_web2api_config_dir
+      when: ansible_check_mode
+
+    - name: Write only the Go backend's credentials
+      ansible.builtin.copy:
+        dest: "{{ proxy_config_dir }}/gemini-web2api/.env"
+        mode: "0600"
+        content: |
+          ADMIN_TOKEN={{ gemini_admin_token }}
+          API_KEY={{ gemini_api_token }}
+      diff: false
+      when: not ansible_check_mode or gemini_web2api_config_dir.stat.exists
+
+# An empty token disables authentication. Check on the host before any pull or down,
+# without bringing the file contents or checksums back to the controller.
+- name: Require a private Gemini Web Go environment with two distinct keys
+  ansible.builtin.command:
+    argv:
+      - python3
+      - -c
+      - |
+        import re, sys
+        from pathlib import Path
+        path = Path(sys.argv[1])
+        if path.is_symlink() or not path.is_file() or (path.stat().st_mode & 0o777) != 0o600:
+            sys.exit('Provide a mode-0600 gemini-web2api/.env or set gemini_web2api_pass_path and deploy')
+        lines = path.read_bytes().splitlines()
+        keys = dict(re.findall(rb'^(ADMIN_TOKEN|API_KEY)=([a-zA-Z0-9_+-]{32,})$', b'\n'.join(lines), re.M))
+        if len(lines) != 2 or len(set(keys.values())) != 2:
+            sys.exit('Expected distinct ADMIN_TOKEN and API_KEY in gemini-web2api/.env')
+      - "{{ proxy_config_dir }}/gemini-web2api/.env"
+  changed_when: false
+  check_mode: false
+  tags: [pull, reload]
+  when: >-
+    not ansible_check_mode or gemini_web2api_pass_path is not defined
+    or ansible_run_tags | intersect(['pull', 'reload']) | length > 0

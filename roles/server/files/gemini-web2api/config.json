@@ -1,0 +1,8 @@
+{
+  "strict_model": true,
+  "log_requests": false,
+  "fallback_anon": false,
+  "retry_attempts": 1,
+  "retention_days": 1,
+  "per_ip_concurrent": 1
+}

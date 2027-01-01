@@ -7,7 +7,7 @@ Each VPS declares one complete =proxy_services= list in
 normal deployment. An empty list disables the managed Compose project.
 
 The current inventory has one VPS, =bwg-cn2-gia=. Its complete list is maintained
-in =host_vars/bwg-cn2-gia.yml=. Only the proxy path is selected in inventory;
+in =host_vars/bwg-cn2-gia.yml=. The proxy path and Gemini Web Go are selected;
 monitoring, RSS, and asspp services are configured as disabled. This table describes
 the desired state; apply the deployment to update the running VPS.
 
@@ -20,6 +20,7 @@ the desired state; apply the deployment to update the running VPS.
 | =warp= | WARP SOCKS5 outbound | — | =bwg-cn2-gia= |
 | =magpie= | Model gateway for OpenAI, Anthropic, and Gemini | — | =bwg-cn2-gia= |
 | =magpie_cdp= | Routes Gemini CDP to the Mac or on-demand Chromium | =magpie= | =bwg-cn2-gia= |
+| =gemini_web2api= | Private Gemini Web Go backend | — | =bwg-cn2-gia= |
 | =prometheus= | Metrics collection and time-series storage | — | Disabled |
 | =grafana= | Monitoring dashboards | =prometheus= | Disabled |
 | =freshrss= | RSS reader | — | Disabled |
@@ -111,6 +112,7 @@ proxy_services:
   - warp
   - magpie
   - magpie_cdp
+  - gemini_web2api
 #+end_src
 
 Compose files remain native. Every service has a matching Compose profile, and
@@ -156,6 +158,25 @@ disabled services. =make reload= pulls those images and then takes the deployed
 project down and back up, including services whose image did not change. Neither
 syncs files nor renders configuration. Run a normal deployment first after
 changing =proxy_services= so the files and environment are synchronized.
+
+* Gemini Web Go
+
+Select =gemini_web2api= in =proxy_services= and run a normal server deployment.
+The main Compose project manages this backend, including =make pull= and
+=make reload=. The Linux amd64 image is pinned by digest. Removing the service
+from the list stops it on the next deployment and retains =gemini_web2api_data=
+and the private =gemini-web2api/.env= in the project directory. Magpie's
+browser plugin, provider list and login sessions are independent.
+
+For a new host or key rotation set =gemini_web2api_pass_path= to a pass entry
+with distinct =admin-token= and =api-key= fields (at least 32 characters each:
+letters, digits, underscore, plus or minus). Otherwise the existing mode-0600
+file with =ADMIN_TOKEN= and =API_KEY= is required. Never put either key in Git.
+
+Forward =ssh -N -L 127.0.0.1:18083:127.0.0.1:18083 bwg-cn2= and open
+=http://127.0.0.1:18083/admin/= with the admin token. An OpenAI-compatible
+provider in Magpie uses =http://gemini-web2api:8083/v1= with the API key.
+There is no public Caddy route.
 
 * Adding or moving a VPS
 

@@ -49,6 +49,13 @@
       vars:
         proxy_services: []
 
+    - name: Validate Gemini Web2API selection without Magpie
+      ansible.builtin.include_role:
+        name: "{{ playbook_dir }}/../roles/server"
+        tasks_from: selection
+      vars:
+        proxy_services: [gemini_web2api]
+
     - name: Reject unknown service names
       block:
         - name: Validate bad selection
@@ -230,6 +237,85 @@
         compose_command: >-
           {{ compose_binary_env.split() if compose_binary_env | length > 0
              else (['docker', 'compose'] if docker_compose_version.rc == 0 else []) }}
+
+    - name: Remove any stale Gemini Web2API private env fixture
+      ansible.builtin.file:
+        path: "{{ render_dir }}/gemini-web2api/.env"
+        state: absent
+
+    - name: Reject an enabled Gemini Web2API profile without its required env file
+      ansible.builtin.command:
+        argv: >-
+          {{ compose_command + ['--project-name', 'proxy-config', '--file', 'compose.yml',
+                                '--profile', 'gemini_web2api', 'config', '--quiet'] }}
+        chdir: "{{ render_dir }}"
+      register: missing_gemini_env
+      changed_when: false
+      failed_when: missing_gemini_env.rc == 0 or 'gemini-web2api/.env' not in missing_gemini_env.stderr
+      when: compose_command | length > 0
+
+    - name: Check native Gemini Web2API configuration
+      when: compose_command | length > 0
+      block:
+        - name: Write synthetic Gemini Web2API credentials
+          ansible.builtin.copy:
+            dest: "{{ render_dir }}/gemini-web2api/.env"
+            mode: "0600"
+            content: |
+              ADMIN_TOKEN=ci-gemini-admin
+              API_KEY=ci-gemini-api
+          no_log: true
+          diff: false
+
+        - name: Resolve the Gemini Web2API profile with stub credentials
+          ansible.builtin.command:
+            argv: >-
+              {{ compose_command + ['--project-name', 'proxy-config', '--file', 'compose.yml',
+                                    '--profile', 'gemini_web2api', 'config', '--format', 'json'] }}
+            chdir: "{{ render_dir }}"
+          environment:
+            PROXY_GEMINI_WEB2API_BIND_SHA256: ci-gemini-config-sha256
+          register: gemini_web2api_config
+          changed_when: false
+          failed_when: gemini_web2api_config.rc != 0 or gemini_web2api_config.stderr | trim | length > 0
+          no_log: true
+
+        - name: Assert Gemini Web2API runs independently with private bindings and credentials
+          vars:
+            compose: "{{ gemini_web2api_config.stdout | from_json }}"
+            service: "{{ compose.services.gemini_web2api }}"
+            settings: "{{ lookup('file', render_dir ~ '/gemini-web2api/config.json') | from_json }}"
+            data_mounts: "{{ service.volumes | selectattr('target', 'equalto', '/data') | list }}"
+            config_mounts: "{{ service.volumes | selectattr('target', 'equalto', '/app/config.json') | list }}"
+          ansible.builtin.assert:
+            that:
+              - compose.services.keys() | list == ['gemini_web2api']
+              - service.container_name == 'gemini-web2api'
+              - service.environment.ADMIN_TOKEN == 'ci-gemini-admin'
+              - service.environment.API_KEY == 'ci-gemini-api'
+              - service.ports | length == 1
+              - service.ports[0].host_ip == '127.0.0.1'
+              - service.ports[0].published | int == 18083
+              - service.ports[0].target | int == 8083
+              - data_mounts | length == 1
+              - data_mounts[0].source == 'gemini_web2api_data'
+              - compose.volumes[data_mounts[0].source].name == 'proxy-config_gemini_web2api_data'
+              - config_mounts | length == 1
+              - config_mounts[0].read_only
+              - config_mounts[0].source == render_dir ~ '/gemini-web2api/config.json'
+              - service.labels['proxy.bind-sha256'] == 'ci-gemini-config-sha256'
+              - service.networks | list == ['default']
+              - not (compose.networks.default.external | default(false))
+              - compose.networks.default.name == 'proxy-config_default'
+              - settings.strict_model is true
+              - settings.log_requests is false
+              - settings.fallback_anon is false
+          no_log: true
+      always:
+        - name: Delete the Gemini Web2API private env fixture before testing disabled profiles
+          ansible.builtin.file:
+            path: "{{ render_dir }}/gemini-web2api/.env"
+            state: absent
 
     - name: Validate selected services with native Compose
       ansible.builtin.command:

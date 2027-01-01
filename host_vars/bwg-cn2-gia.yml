@@ -1,4 +1,4 @@
-# Keep only the proxy path on this VPS. Monitoring, RSS, and asspp are disabled.
+# Monitoring, RSS and asspp are disabled on this VPS.
 # Manual sign-in uses the Mac. Browser renewal can run on the VPS.
 magpie_cdp_renewal: true
 proxy_services:
@@ -7,3 +7,4 @@ proxy_services:
   - warp
   - magpie
   - magpie_cdp
+  - gemini_web2api

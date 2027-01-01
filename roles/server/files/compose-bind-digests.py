@@ -8,6 +8,7 @@ BINDS = {
     "caddy": ("caddy/Caddyfile", "caddy/site"),
     "xray": ("xray",),
     "magpie": ("magpie-cdp/renewal.mjs",),
+    "gemini_web2api": ("gemini-web2api/config.json",),
     "prometheus": ("prometheus.yml",),
     "grafana": ("grafana/provisioning", "grafana/dashboards"),
 }

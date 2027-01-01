@@ -162,6 +162,41 @@ services:
       - ./magpie-cdp/renewal.mjs:/opt/magpie-cdp/renewal.mjs:ro
     logging: *default-logging
 
+  gemini_web2api:
+    profiles: [gemini_web2api]
+    # v4.37.0, linux/amd64
+    image: ghcr.io/zexadev/gemini-web2api-go@sha256:037709d8b05d1417df4f7fc87d247281592ef500c5a0a013fb061f278af7cc22
+    container_name: gemini-web2api
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:18083:8083"
+    volumes:
+      - gemini_web2api_data:/data
+      - ./gemini-web2api/config.json:/app/config.json:ro
+    labels:
+      proxy.bind-sha256: "${PROXY_GEMINI_WEB2API_BIND_SHA256:-}"
+    env_file: ./gemini-web2api/.env
+    environment:
+      GOMEMLIMIT: 160MiB
+      GOMAXPROCS: "1"
+      TZ: Asia/Shanghai
+    mem_limit: 256m
+    memswap_limit: 384m
+    cpus: "0.50"
+    pids_limit: 128
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "/app/gemini-web2api", "--version"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+    logging: *default-logging
+
   # Prefer the operator's SSH forward. A private systemd socket handles unattended renewal.
   magpie_cdp:
     profiles: [magpie_cdp]
@@ -185,3 +220,4 @@ volumes:
   prometheus_data:
   grafana_data:
   magpie_config:
+  gemini_web2api_data:
